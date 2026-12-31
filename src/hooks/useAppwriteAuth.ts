@@ -3,7 +3,7 @@ import {
   account,
   callChessApi,
   isAppwriteConfigured,
-  type ProfileDoc,
+  type ProfileRow,
 } from '../lib/appwrite'
 
 const STORAGE_NAME_KEY = 'chess-pwa-display-name'
@@ -19,7 +19,7 @@ function readSavedName(): string {
 export function useAppwriteAuth() {
   const [userId, setUserId] = useState<string | null>(null)
   const [displayName, setDisplayNameState] = useState<string>(readSavedName)
-  const [profile, setProfile] = useState<ProfileDoc | null>(null)
+  const [profile, setProfile] = useState<ProfileRow | null>(null)
   const [isAuthenticating, setIsAuthenticating] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
 
@@ -33,7 +33,9 @@ export function useAppwriteAuth() {
   }, [])
 
   const ensureSignedIn = useCallback(
-    async (overrideName?: string): Promise<{ userId: string; profile: ProfileDoc } | null> => {
+    async (
+      overrideName?: string,
+    ): Promise<{ userId: string; profile: ProfileRow } | null> => {
       if (!isAppwriteConfigured) {
         setAuthError(
           'Appwrite backend is not configured yet. Add VITE_APPWRITE_ENDPOINT and VITE_APPWRITE_PROJECT_ID.',
@@ -57,7 +59,7 @@ export function useAppwriteAuth() {
 
         const nameToUse = (overrideName ?? displayName).trim() || undefined
         const { profile: syncedProfile } = await callChessApi<{
-          profile: ProfileDoc
+          profile: ProfileRow
         }>({
           action: 'ensure-profile',
           displayName: nameToUse,

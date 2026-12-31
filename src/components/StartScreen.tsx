@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { fetchLeaderboard, type ProfileDoc } from '../lib/appwrite'
+import { fetchLeaderboard, type ProfileRow } from '../lib/appwrite'
 
 interface StartScreenProps {
   hasActiveGame: boolean
@@ -51,7 +51,7 @@ export function StartScreen({
   const [showFindGame, setShowFindGame] = useState(Boolean(initialRoomCode))
   const [roomCode, setRoomCode] = useState(initialRoomCode)
   const [showLeaderboard, setShowLeaderboard] = useState(false)
-  const [leaderboard, setLeaderboard] = useState<ProfileDoc[]>([])
+  const [leaderboard, setLeaderboard] = useState<ProfileRow[]>([])
   const [loadingLeaderboard, setLoadingLeaderboard] = useState(false)
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null)
 
@@ -172,7 +172,7 @@ export function StartScreen({
               <p className="find-game-note">
                 Add <code>VITE_APPWRITE_ENDPOINT</code> and{' '}
                 <code>VITE_APPWRITE_PROJECT_ID</code> (see{' '}
-                <code>.env.example</code> and <code>appwrite.json</code>) to
+                <code>.env.example</code> and <code>appwrite.config.json</code>) to
                 activate live Appwrite multiplayer.
               </p>
             ) : !isOnline ? (

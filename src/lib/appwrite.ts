@@ -1,15 +1,21 @@
 import {
   Account,
+  Channel,
   Client,
-  Databases,
   ExecutionMethod,
   Functions,
   Query,
+  Realtime,
+  TablesDB,
   type Models,
 } from 'appwrite'
 
-const endpoint = (import.meta.env.VITE_APPWRITE_ENDPOINT as string | undefined)?.trim()
-const projectId = (import.meta.env.VITE_APPWRITE_PROJECT_ID as string | undefined)?.trim()
+const endpoint = (
+  import.meta.env.VITE_APPWRITE_ENDPOINT as string | undefined
+)?.trim()
+const projectId = (
+  import.meta.env.VITE_APPWRITE_PROJECT_ID as string | undefined
+)?.trim()
 
 export const APPWRITE_DB_ID =
   (import.meta.env.VITE_APPWRITE_DATABASE_ID as string | undefined)?.trim() ||
@@ -18,7 +24,7 @@ export const APPWRITE_FUNCTION_ID =
   (import.meta.env.VITE_APPWRITE_FUNCTION_ID as string | undefined)?.trim() ||
   'chess-api'
 
-export const COLLECTIONS = {
+export const TABLES = {
   PROFILES: 'profiles',
   GAMES: 'games',
   QUEUE: 'matchmaking_queue',
@@ -32,10 +38,12 @@ if (endpoint && projectId) {
 }
 
 export const account = new Account(appwriteClient)
-export const databases = new Databases(appwriteClient)
+export const tablesDB = new TablesDB(appwriteClient)
 export const functions = new Functions(appwriteClient)
+export const realtime = new Realtime(appwriteClient)
+export { Channel }
 
-export interface ProfileDoc extends Models.Document {
+export interface ProfileRow extends Models.Row {
   displayName: string
   wins: number
   losses: number
@@ -44,7 +52,7 @@ export interface ProfileDoc extends Models.Document {
   gamesPlayed: number
 }
 
-export interface OnlineGameDoc extends Models.Document {
+export interface OnlineGameRow extends Models.Row {
   roomCode: string | null
   status: 'waiting' | 'active' | 'completed' | 'abandoned'
   whiteId: string
@@ -60,7 +68,7 @@ export interface OnlineGameDoc extends Models.Document {
   lastMoveAt: string
 }
 
-export interface QueueDoc extends Models.Document {
+export interface QueueRow extends Models.Row {
   userId: string
   displayName: string
   rating: number
@@ -79,14 +87,14 @@ export async function callChessApi<T>(
     )
   }
 
-  const execution = await functions.createExecution(
-    APPWRITE_FUNCTION_ID,
-    JSON.stringify(payload),
-    false,
-    '/',
-    ExecutionMethod.POST,
-    { 'Content-Type': 'application/json' },
-  )
+  const execution = await functions.createExecution({
+    functionId: APPWRITE_FUNCTION_ID,
+    body: JSON.stringify(payload),
+    async: false,
+    xpath: '/',
+    method: ExecutionMethod.POST,
+    headers: { 'Content-Type': 'application/json' },
+  })
 
   let parsed: (T & { error?: string }) | null = null
   try {
@@ -112,16 +120,16 @@ export async function callChessApi<T>(
   return parsed
 }
 
-export async function fetchLeaderboard(limit = 25): Promise<ProfileDoc[]> {
+export async function fetchLeaderboard(limit = 25): Promise<ProfileRow[]> {
   if (!isAppwriteConfigured) return []
-  const response = await databases.listDocuments<ProfileDoc>(
-    APPWRITE_DB_ID,
-    COLLECTIONS.PROFILES,
-    [
+  const response = await tablesDB.listRows<ProfileRow>({
+    databaseId: APPWRITE_DB_ID,
+    tableId: TABLES.PROFILES,
+    queries: [
       Query.orderDesc('rating'),
       Query.orderDesc('wins'),
       Query.limit(limit),
     ],
-  )
-  return response.documents
+  })
+  return response.rows
 }

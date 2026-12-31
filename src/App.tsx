@@ -23,7 +23,7 @@ import {
   formatEvalLabel,
   type MoveQuality,
 } from './utils/chessAnalysis'
-import type { OnlineGameDoc } from './lib/appwrite'
+import type { OnlineGameRow } from './lib/appwrite'
 import './App.css'
 
 const DIFFICULTIES: DifficultyPreset[] = [
@@ -178,7 +178,7 @@ function getAiGameStatus(
 }
 
 function getPvpGameStatus(
-  game: OnlineGameDoc,
+  game: OnlineGameRow,
   myColor: 'w' | 'b' | null,
   inCheck: boolean,
 ): GameStatus {

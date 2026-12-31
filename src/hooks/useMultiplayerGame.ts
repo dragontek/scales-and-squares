@@ -1,88 +1,122 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   APPWRITE_DB_ID,
-  appwriteClient,
   callChessApi,
-  COLLECTIONS,
-  databases,
+  Channel,
   isAppwriteConfigured,
-  type OnlineGameDoc,
-  type QueueDoc,
+  type OnlineGameRow,
+  type QueueRow,
+  realtime,
+  TABLES,
+  tablesDB,
 } from '../lib/appwrite'
 
 export function useMultiplayerGame(
   userId: string | null,
-  onMatchFound?: (game: OnlineGameDoc) => void,
+  onMatchFound?: (game: OnlineGameRow) => void,
 ) {
-  const [activeGame, setActiveGame] = useState<OnlineGameDoc | null>(null)
+  const [activeGame, setActiveGame] = useState<OnlineGameRow | null>(null)
   const [isSearchingMatch, setIsSearchingMatch] = useState(false)
   const [isBusy, setIsBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const activeGameId = activeGame?.$id ?? null
 
-  // Subscribe to live updates on the active online game
+  // Subscribe to live updates on the active online game row via Appwrite TablesDB Realtime
   useEffect(() => {
     if (!isAppwriteConfigured || !activeGameId) return
 
-    const channel = `databases.${APPWRITE_DB_ID}.collections.${COLLECTIONS.GAMES}.documents.${activeGameId}`
-    const unsubscribe = appwriteClient.subscribe<OnlineGameDoc>(
-      channel,
-      (event) => {
-        if (event.payload && event.payload.$id === activeGameId) {
+    let disposed = false
+    let cleanup: (() => Promise<void>) | null = null
+
+    const channel = Channel.tablesdb(APPWRITE_DB_ID)
+      .table(TABLES.GAMES)
+      .row(activeGameId)
+
+    void realtime
+      .subscribe<OnlineGameRow>(channel, (event) => {
+        if (!disposed && event.payload && event.payload.$id === activeGameId) {
           setActiveGame(event.payload)
         }
-      },
-    )
+      })
+      .then((sub) => {
+        if (disposed) {
+          void sub.unsubscribe()
+        } else {
+          cleanup = sub.unsubscribe
+        }
+      })
 
     return () => {
-      unsubscribe()
+      disposed = true
+      if (cleanup) {
+        void cleanup()
+      }
     }
   }, [activeGameId])
 
-  // Subscribe to matchmaking queue doc while searching for a Quick Match
+  // Subscribe to matchmaking queue row while searching for a Quick Match
   useEffect(() => {
     if (!isAppwriteConfigured || !isSearchingMatch || !userId) return
 
-    const channel = `databases.${APPWRITE_DB_ID}.collections.${COLLECTIONS.QUEUE}.documents.${userId}`
-    const unsubscribe = appwriteClient.subscribe<QueueDoc>(
-      channel,
-      (event) => {
-        const doc = event.payload
-        if (doc?.status === 'matched' && doc.gameId) {
+    let disposed = false
+    let cleanup: (() => Promise<void>) | null = null
+
+    const channel = Channel.tablesdb(APPWRITE_DB_ID)
+      .table(TABLES.QUEUE)
+      .row(userId)
+
+    void realtime
+      .subscribe<QueueRow>(channel, (event) => {
+        if (disposed) return
+        const row = event.payload
+        if (row?.status === 'matched' && row.gameId) {
           setIsSearchingMatch(false)
-          void databases
-            .getDocument<OnlineGameDoc>(
-              APPWRITE_DB_ID,
-              COLLECTIONS.GAMES,
-              doc.gameId,
-            )
-            .then((game) => {
-              setActiveGame(game)
-              onMatchFound?.(game)
+          void tablesDB
+            .getRow<OnlineGameRow>({
+              databaseId: APPWRITE_DB_ID,
+              tableId: TABLES.GAMES,
+              rowId: row.gameId,
             })
-            .catch((err) =>
-              setError(
-                err instanceof Error
-                  ? err.message
-                  : 'Matched game could not be loaded.',
-              ),
-            )
+            .then((game) => {
+              if (!disposed) {
+                setActiveGame(game)
+                onMatchFound?.(game)
+              }
+            })
+            .catch((err) => {
+              if (!disposed) {
+                setError(
+                  err instanceof Error
+                    ? err.message
+                    : 'Matched game could not be loaded.',
+                )
+              }
+            })
         }
-      },
-    )
+      })
+      .then((sub) => {
+        if (disposed) {
+          void sub.unsubscribe()
+        } else {
+          cleanup = sub.unsubscribe
+        }
+      })
 
     return () => {
-      unsubscribe()
+      disposed = true
+      if (cleanup) {
+        void cleanup()
+      }
     }
   }, [isSearchingMatch, onMatchFound, userId])
 
   const createRoom = useCallback(
-    async (displayName?: string): Promise<OnlineGameDoc | null> => {
+    async (displayName?: string): Promise<OnlineGameRow | null> => {
       setIsBusy(true)
       setError(null)
       try {
-        const { game } = await callChessApi<{ game: OnlineGameDoc }>({
+        const { game } = await callChessApi<{ game: OnlineGameRow }>({
           action: 'create-room',
           displayName,
           isRated: false,
@@ -103,11 +137,11 @@ export function useMultiplayerGame(
     async (
       roomCode: string,
       displayName?: string,
-    ): Promise<OnlineGameDoc | null> => {
+    ): Promise<OnlineGameRow | null> => {
       setIsBusy(true)
       setError(null)
       try {
-        const { game } = await callChessApi<{ game: OnlineGameDoc }>({
+        const { game } = await callChessApi<{ game: OnlineGameRow }>({
           action: 'join-room',
           roomCode,
           displayName,
@@ -125,13 +159,13 @@ export function useMultiplayerGame(
   )
 
   const startQuickMatch = useCallback(
-    async (displayName?: string): Promise<OnlineGameDoc | null> => {
+    async (displayName?: string): Promise<OnlineGameRow | null> => {
       setIsBusy(true)
       setError(null)
       try {
         const result = await callChessApi<{
           matched: boolean
-          game?: OnlineGameDoc
+          game?: OnlineGameRow
         }>({
           action: 'queue-matchmake',
           displayName,
@@ -169,12 +203,12 @@ export function useMultiplayerGame(
       from: string,
       to: string,
       promotion = 'q',
-    ): Promise<OnlineGameDoc | null> => {
+    ): Promise<OnlineGameRow | null> => {
       if (!activeGame) return null
       setIsBusy(true)
       setError(null)
       try {
-        const { game } = await callChessApi<{ game: OnlineGameDoc }>({
+        const { game } = await callChessApi<{ game: OnlineGameRow }>({
           action: 'submit-move',
           gameId: activeGame.$id,
           from,
@@ -198,7 +232,7 @@ export function useMultiplayerGame(
     setIsBusy(true)
     setError(null)
     try {
-      const { game } = await callChessApi<{ game: OnlineGameDoc }>({
+      const { game } = await callChessApi<{ game: OnlineGameRow }>({
         action: 'resign-game',
         gameId: activeGame.$id,
       })
