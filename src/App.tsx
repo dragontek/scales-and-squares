@@ -7,26 +7,21 @@ import {
   type SquareHandlerArgs,
 } from 'react-chessboard'
 import { type EngineEvaluation, useStockfish } from './hooks/useStockfish'
-import { COACH_MODELS, useLocalCoach } from './hooks/useLocalCoach'
-import {
-  KOKORO_VOICES,
-  type KokoroVoiceId,
-  useKokoroTTS,
-} from './hooks/useKokoroTTS'
+import { useLocalCoach } from './hooks/useLocalCoach'
+import { useKokoroTTS } from './hooks/useKokoroTTS'
 import { classicPieces } from './components/ClassicPieces'
+import { SplashScreen } from './components/SplashScreen'
+import { StartScreen } from './components/StartScreen'
+import {
+  type DifficultyPreset,
+  SettingsDrawer,
+} from './components/SettingsDrawer'
 import {
   buildMoveAnalysis,
   formatEvalLabel,
   type MoveQuality,
 } from './utils/chessAnalysis'
 import './App.css'
-
-interface DifficultyPreset {
-  id: string
-  label: string
-  skillLevel: number
-  depth: number
-}
 
 const DIFFICULTIES: DifficultyPreset[] = [
   { id: 'beginner', label: 'Beginner', skillLevel: 1, depth: 3 },
@@ -181,6 +176,11 @@ function App() {
   const gameSessionRef = useRef(0)
   const preMoveEvalRef = useRef<EngineEvaluation | null>(null)
 
+  const [showSplash, setShowSplash] = useState(true)
+  const [screen, setScreen] = useState<'start' | 'game'>('start')
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [showNotation, setShowNotation] = useState(true)
+
   const [snapshot, setSnapshot] = useState<GameSnapshot>(INITIAL_SNAPSHOT)
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null)
   const [legalTargets, setLegalTargets] = useState<LegalTarget[]>([])
@@ -285,7 +285,6 @@ function App() {
     ) => {
       const game = gameRef.current
 
-      // 1. Run fast unbiased Stockfish eval after White's move for grounded coaching
       const postEval = game.isGameOver()
         ? null
         : await evaluatePosition(postFen, 10)
@@ -313,7 +312,6 @@ function App() {
 
       if (game.isGameOver() || game.turn() !== 'b') return
 
-      // 2. Ask Stockfish for Black's actual move at the selected difficulty
       const reply = await askForMove(
         postFen,
         difficulty.skillLevel,
@@ -472,6 +470,15 @@ function App() {
     syncFromGame,
   ])
 
+  const handleStartNewGame = useCallback(() => {
+    handleNewGame()
+    setScreen('game')
+  }, [handleNewGame])
+
+  const handleSplashFinish = useCallback(() => {
+    setShowSplash(false)
+  }, [])
+
   const status = getGameStatus(snapshot, isEngineThinking)
 
   const movePairs = useMemo<MovePair[]>(() => {
@@ -542,6 +549,7 @@ function App() {
       onSquareClick: handleSquareClick,
       allowDragging: canPlayerMove,
       boardOrientation: 'white',
+      showNotation,
       animationDurationInMs: 180,
       pieces: classicPieces,
       squareStyles,
@@ -558,361 +566,301 @@ function App() {
       canPlayerMove,
       handlePieceDrop,
       handleSquareClick,
+      showNotation,
       snapshot.fen,
       squareStyles,
     ],
   )
 
   return (
-    <div className="app-shell">
-      <header className="app-header">
-        <div className="brand">
-          <img
-            src={`${import.meta.env.BASE_URL}favicon.svg`}
-            alt=""
-            width={36}
-            height={36}
-            className="brand-icon"
-          />
-          <div>
-            <h1>Chess PWA</h1>
-            <p className="subtitle">Offline Stockfish WASM + Local AI Coach</p>
-          </div>
-        </div>
+    <>
+      {showSplash && (
+        <SplashScreen
+          isEngineReady={isEngineReady}
+          onFinish={handleSplashFinish}
+        />
+      )}
 
-        <div className="header-badges" aria-label="Engine and network status">
-          <span
-            className={`pill ${isEngineReady ? 'pill-ok' : 'pill-warn'}`}
-          >
-            {engineError
-              ? 'Engine error'
-              : isEngineReady
-                ? 'Stockfish Ready'
-                : 'Loading Engine...'}
-          </span>
-          <span className={`pill ${isOnline ? 'pill-muted' : 'pill-offline'}`}>
-            {isOnline ? 'Online' : 'Offline Mode'}
-          </span>
-        </div>
-      </header>
+      <SettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        difficulties={DIFFICULTIES}
+        difficultyId={difficultyId}
+        onDifficultyChange={setDifficultyId}
+        isEngineThinking={isEngineThinking}
+        showNotation={showNotation}
+        onShowNotationChange={setShowNotation}
+        coachModelId={coachModelId}
+        onCoachModelChange={setCoachModelId}
+        coachStatus={coachStatus}
+        coachProgress={coachProgress}
+        coachProgressText={coachProgressText}
+        coachError={coachError}
+        supportsWebGPU={supportsWebGPU}
+        onLoadCoach={() => void loadCoach()}
+        onUnloadCoach={() => void unloadCoach()}
+        ttsStatus={ttsStatus}
+        ttsProgress={ttsProgress}
+        ttsProgressText={ttsProgressText}
+        ttsError={ttsError}
+        isSpeaking={isSpeaking}
+        ttsVoice={ttsVoice}
+        autoSpeak={autoSpeak}
+        onTtsVoiceChange={setTtsVoice}
+        onAutoSpeakChange={setAutoSpeak}
+        onLoadTTS={loadTTS}
+        onUnloadTTS={unloadTTS}
+        onStopSpeaking={stopSpeaking}
+      />
 
-      <main className="workspace">
-        <section className="board-column" aria-label="Chessboard">
-          <div
-            className={`status-banner status-${status.tone}`}
-            role="status"
-            aria-live="polite"
-          >
-            <span className="status-main">
-              <span className="status-dot" aria-hidden="true" />
-              <span>{status.text}</span>
-            </span>
-            <span
-              className="eval-badge"
-              title="Stockfish position evaluation (White's perspective)"
-            >
-              Eval {evalLabel}
-            </span>
-          </div>
-
-          {engineError && (
-            <div className="alert-error" role="alert">
-              {engineError}
-            </div>
-          )}
-
-          <div className="board-frame">
-            <Chessboard options={boardOptions} />
-          </div>
-
-          <div className="controls-bar">
-            <label className="difficulty-control">
-              <span>Difficulty</span>
-              <select
-                value={difficultyId}
-                onChange={(e) => setDifficultyId(e.target.value)}
-                disabled={isEngineThinking}
-              >
-                {DIFFICULTIES.map((preset) => (
-                  <option key={preset.id} value={preset.id}>
-                    {preset.label} (Lv {preset.skillLevel} / D{preset.depth})
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <div className="action-buttons">
+      {screen === 'start' ? (
+        <StartScreen
+          hasActiveGame={snapshot.history.length > 0 && !status.isGameOver}
+          isEngineReady={isEngineReady}
+          isOnline={isOnline}
+          difficultyLabel={difficulty.label}
+          coachLoaded={coachStatus === 'ready'}
+          voiceLoaded={ttsStatus === 'ready'}
+          onNewGame={handleStartNewGame}
+          onResumeGame={() => setScreen('game')}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
+      ) : (
+        <div className="app-shell">
+          <header className="app-header">
+            <div className="brand">
               <button
                 type="button"
-                className="btn btn-secondary"
-                onClick={handleUndo}
-                disabled={snapshot.history.length === 0}
+                className="btn btn-ghost btn-sm"
+                onClick={() => setScreen('start')}
+                aria-label="Back to main menu"
               >
-                Undo
+                ← Menu
               </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleNewGame}
-              >
-                New Game
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <aside className="side-column">
-          <section className="panel coach-panel" aria-labelledby="coach-heading">
-            <div className="panel-header">
+              <img
+                src={`${import.meta.env.BASE_URL}favicon.svg`}
+                alt=""
+                width={32}
+                height={32}
+                className="brand-icon"
+              />
               <div>
-                <h2 id="coach-heading">Local AI Coach</h2>
-                <p className="panel-meta">
-                  Stockfish-grounded commentary + optional WebGPU LLM
-                </p>
+                <h1>Chess PWA</h1>
+                <p className="subtitle">vs. Stockfish · {difficulty.label}</p>
+              </div>
+            </div>
+
+            <div className="header-badges" aria-label="Game controls and status">
+              <span
+                className={`pill ${isEngineReady ? 'pill-ok' : 'pill-warn'}`}
+              >
+                {engineError
+                  ? 'Engine error'
+                  : isEngineReady
+                    ? 'Stockfish'
+                    : 'Loading...'}
+              </span>
+              {!isOnline && <span className="pill pill-offline">Offline</span>}
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setSettingsOpen(true)}
+                aria-controls="settings-drawer"
+                aria-expanded={settingsOpen}
+              >
+                ⚙ Settings
+              </button>
+            </div>
+          </header>
+
+          <main className="workspace">
+            <section className="board-column" aria-label="Chessboard">
+              <div
+                className={`status-banner status-${status.tone}`}
+                role="status"
+                aria-live="polite"
+              >
+                <span className="status-main">
+                  <span className="status-dot" aria-hidden="true" />
+                  <span>{status.text}</span>
+                </span>
+                <span
+                  className="eval-badge"
+                  title="Stockfish position evaluation (White's perspective)"
+                >
+                  Eval {evalLabel}
+                </span>
               </div>
 
-              {coachStatus === 'ready' ? (
+              {engineError && (
+                <div className="alert-error" role="alert">
+                  {engineError}
+                </div>
+              )}
+
+              <div className="board-frame">
+                <Chessboard options={boardOptions} />
+              </div>
+
+              <div className="controls-bar">
+                <div className="action-buttons">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={handleUndo}
+                    disabled={snapshot.history.length === 0}
+                  >
+                    Undo
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={handleNewGame}
+                  >
+                    New Game
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
-                  onClick={() => void unloadCoach()}
+                  onClick={() => setSettingsOpen(true)}
                 >
-                  Unload LLM
+                  {difficulty.label} · ⚙ Options
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-accent btn-sm"
-                  onClick={() => void loadCoach()}
-                  disabled={coachStatus === 'loading'}
-                >
-                  {coachStatus === 'loading' ? 'Loading...' : 'Load AI Coach'}
-                </button>
-              )}
-            </div>
+              </div>
+            </section>
 
-            <label className="model-select-row">
-              <span>Model</span>
-              <select
-                value={coachModelId}
-                onChange={(e) => setCoachModelId(e.target.value)}
-                disabled={coachStatus === 'loading' || coachStatus === 'ready'}
+            <aside className="side-column">
+              <section
+                className="panel coach-panel"
+                aria-labelledby="coach-heading"
               >
-                {COACH_MODELS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {coachStatus === 'idle' && (
-              <p className="coach-hint">
-                Stockfish move grades work out of the box. Optionally load a
-                local WebGPU model above for natural-language coaching grounded
-                in Stockfish&apos;s analysis.
-                {!supportsWebGPU &&
-                  ' (Note: WebGPU was not detected in this browser.)'}
-              </p>
-            )}
-
-            {coachStatus === 'loading' && (
-              <div className="coach-progress" aria-live="polite">
-                <progress max={1} value={coachProgress} />
-                <span>
-                  {Math.round(coachProgress * 100)}% —{' '}
-                  {coachProgressText || 'Initializing WebLLM...'}
-                </span>
-              </div>
-            )}
-
-            {coachError && (
-              <div className="alert-error" role="alert">
-                {coachError}
-              </div>
-            )}
-
-            <div className="coach-feed" aria-live="polite">
-              {isCommenting && (
-                <p className="coach-thinking">
-                  Analyzing move with Stockfish + AI Coach...
-                </p>
-              )}
-              {comments.length === 0 && !isCommenting ? (
-                <p className="coach-hint">
-                  Make a move as White to see live move grades and coaching.
-                </p>
-              ) : (
-                <ul className="comment-list">
-                  {comments.map((entry) => (
-                    <li key={entry.id} className="comment-item">
-                      <div className="comment-top">
-                        <span className="comment-move">{entry.moveSan}</span>
-                        <span
-                          className={`quality-pill quality-${entry.quality}`}
-                        >
-                          {QUALITY_LABELS[entry.quality]}
-                        </span>
-                        <span className="comment-eval">{entry.evalLabel}</span>
-                        {entry.bestMoveSan && (
-                          <span className="comment-best">
-                            Best: {entry.bestMoveSan}
-                          </span>
-                        )}
-                        {ttsStatus === 'ready' && (
-                          <button
-                            type="button"
-                            className="btn-speak"
-                            onClick={() => speak(entry.text)}
-                            aria-label={`Speak comment for ${entry.moveSan}`}
-                            title="Speak comment"
-                          >
-                            🔊
-                          </button>
-                        )}
-                      </div>
-                      <span className="comment-text">{entry.text}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <div className="tts-section">
-              <div className="tts-header">
-                <div>
-                  <span className="tts-title">Coach Voice (Kokoro TTS)</span>
-                  <span className="panel-meta">
-                    On-device WASM (~86 MB, q8)
-                  </span>
-                </div>
-
-                {ttsStatus === 'ready' ? (
-                  <div className="tts-actions">
-                    {isSpeaking && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={stopSpeaking}
-                      >
-                        Stop
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={unloadTTS}
-                    >
-                      Unload
-                    </button>
+                <div className="panel-header">
+                  <div>
+                    <h2 id="coach-heading">Coach Commentary</h2>
+                    <p className="panel-meta">
+                      {coachStatus === 'ready'
+                        ? 'Stockfish + Local WebLLM'
+                        : 'Stockfish Analysis'}
+                      {ttsStatus === 'ready' ? ' · Kokoro Voice On' : ''}
+                    </p>
                   </div>
-                ) : (
+
                   <button
                     type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={loadTTS}
-                    disabled={ttsStatus === 'loading'}
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setSettingsOpen(true)}
                   >
-                    {ttsStatus === 'loading' ? 'Loading...' : 'Load Voice'}
+                    {coachStatus === 'ready' || ttsStatus === 'ready'
+                      ? '⚙ Voice / LLM'
+                      : '+ AI / Voice'}
                   </button>
-                )}
-              </div>
+                </div>
 
-              {ttsStatus === 'loading' && (
-                <div className="coach-progress" aria-live="polite">
-                  <progress max={1} value={ttsProgress} />
-                  <span>
-                    {Math.round(ttsProgress * 100)}% —{' '}
-                    {ttsProgressText || 'Loading Kokoro TTS...'}
+                <div className="coach-feed" aria-live="polite">
+                  {isCommenting && (
+                    <p className="coach-thinking">
+                      Analyzing move with Stockfish + AI Coach...
+                    </p>
+                  )}
+                  {comments.length === 0 && !isCommenting ? (
+                    <p className="coach-hint">
+                      Make a move as White for instant Stockfish move grades.
+                      Open <strong>Settings</strong> to enable the local WebLLM
+                      coach or Kokoro voice.
+                    </p>
+                  ) : (
+                    <ul className="comment-list">
+                      {comments.map((entry) => (
+                        <li key={entry.id} className="comment-item">
+                          <div className="comment-top">
+                            <span className="comment-move">
+                              {entry.moveSan}
+                            </span>
+                            <span
+                              className={`quality-pill quality-${entry.quality}`}
+                            >
+                              {QUALITY_LABELS[entry.quality]}
+                            </span>
+                            <span className="comment-eval">
+                              {entry.evalLabel}
+                            </span>
+                            {entry.bestMoveSan && (
+                              <span className="comment-best">
+                                Best: {entry.bestMoveSan}
+                              </span>
+                            )}
+                            {ttsStatus === 'ready' && (
+                              <button
+                                type="button"
+                                className="btn-speak"
+                                onClick={() => speak(entry.text)}
+                                aria-label={`Speak comment for ${entry.moveSan}`}
+                                title="Speak comment"
+                              >
+                                🔊
+                              </button>
+                            )}
+                          </div>
+                          <span className="comment-text">{entry.text}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </section>
+
+              <section
+                className="panel history-panel"
+                aria-labelledby="move-history-caption"
+              >
+                <div className="panel-header">
+                  <h2 id="move-history-caption">Move History</h2>
+                  <span className="panel-meta">
+                    {snapshot.history.length} plies
                   </span>
                 </div>
-              )}
 
-              {ttsError && (
-                <div className="alert-error" role="alert">
-                  {ttsError}
-                </div>
-              )}
-
-              {ttsStatus === 'ready' && (
-                <div className="tts-controls">
-                  <label className="tts-voice-select">
-                    <span>Voice</span>
-                    <select
-                      value={ttsVoice}
-                      onChange={(e) =>
-                        setTtsVoice(e.target.value as KokoroVoiceId)
-                      }
-                    >
-                      {KOKORO_VOICES.map((option) => (
-                        <option key={option.id} value={option.id}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="tts-autospeak">
-                    <input
-                      type="checkbox"
-                      checked={autoSpeak}
-                      onChange={(e) => setAutoSpeak(e.target.checked)}
-                    />
-                    <span>Auto-speak</span>
-                  </label>
-                </div>
-              )}
-            </div>
-          </section>
-
-          <section
-            className="panel history-panel"
-            aria-labelledby="move-history-caption"
-          >
-            <div className="panel-header">
-              <h2 id="move-history-caption">Move History</h2>
-              <span className="panel-meta">
-                {snapshot.history.length} plies
-              </span>
-            </div>
-
-            <div
-              tabIndex={0}
-              role="region"
-              aria-labelledby="move-history-caption"
-              className="table-wrapper"
-            >
-              <table className="move-table">
-                <thead>
-                  <tr>
-                    <th scope="col">#</th>
-                    <th scope="col">White</th>
-                    <th scope="col">Black</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {movePairs.length === 0 ? (
-                    <tr>
-                      <td colSpan={3} className="empty-history">
-                        No moves yet. Drag or tap a White piece to begin.
-                      </td>
-                    </tr>
-                  ) : (
-                    movePairs.map((pair) => (
-                      <tr key={pair.moveNumber}>
-                        <th scope="row">{pair.moveNumber}.</th>
-                        <td>{pair.white}</td>
-                        <td>{pair.black ?? '—'}</td>
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-labelledby="move-history-caption"
+                  className="table-wrapper"
+                >
+                  <table className="move-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">#</th>
+                        <th scope="col">White</th>
+                        <th scope="col">Black</th>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </aside>
-      </main>
-    </div>
+                    </thead>
+                    <tbody>
+                      {movePairs.length === 0 ? (
+                        <tr>
+                          <td colSpan={3} className="empty-history">
+                            No moves yet. Drag or tap a White piece to begin.
+                          </td>
+                        </tr>
+                      ) : (
+                        movePairs.map((pair) => (
+                          <tr key={pair.moveNumber}>
+                            <th scope="row">{pair.moveNumber}.</th>
+                            <td>{pair.white}</td>
+                            <td>{pair.black ?? '—'}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </aside>
+          </main>
+        </div>
+      )}
+    </>
   )
 }
 
