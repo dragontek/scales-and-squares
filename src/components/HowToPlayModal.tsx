@@ -18,6 +18,7 @@ interface HowToPlayModalProps {
   ttsStatus: TTSStatus
   ttsProgress: number
   ttsProgressText: string
+  ttsError: string | null
   isSpeaking: boolean
   onLoadTTS: () => void
   onSpeak: (text: string) => void
@@ -32,6 +33,7 @@ export function HowToPlayModal({
   ttsStatus,
   ttsProgress,
   ttsProgressText,
+  ttsError,
   isSpeaking,
   onLoadTTS,
   onSpeak,
@@ -157,6 +159,12 @@ export function HowToPlayModal({
                 {Math.round(ttsProgress * 100)}% —{' '}
                 {ttsProgressText || 'Loading Kokoro UK voice (~86 MB)...'}
               </span>
+            </div>
+          )}
+
+          {ttsError && (
+            <div className="alert-error" role="alert">
+              {ttsError}
             </div>
           )}
 

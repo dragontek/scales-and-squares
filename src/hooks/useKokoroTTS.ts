@@ -38,10 +38,21 @@ type WorkerMessage =
   | { type: 'audio'; id: number; blob: Blob }
   | { type: 'error'; id?: number; message: string }
 
+function createAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null
+  const Ctx =
+    window.AudioContext ||
+    (window as Window & { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext
+  return Ctx ? new Ctx() : null
+}
+
 export function useKokoroTTS() {
   const workerRef = useRef<Worker | null>(null)
-  const audioRef = useRef<HTMLAudioElement | null>(null)
-  const audioUrlRef = useRef<string | null>(null)
+  const audioCtxRef = useRef<AudioContext | null>(null)
+  const sourceNodeRef = useRef<AudioBufferSourceNode | null>(null)
+  const fallbackAudioRef = useRef<HTMLAudioElement | null>(null)
+  const fallbackUrlRef = useRef<string | null>(null)
   const requestIdRef = useRef(0)
 
   const [status, setStatus] = useState<TTSStatus>('idle')
@@ -52,18 +63,112 @@ export function useKokoroTTS() {
   const [voice, setVoice] = useState<KokoroVoiceId>('bm_george')
   const [autoSpeak, setAutoSpeak] = useState(true)
 
-  const stopAudioPlayback = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause()
-      audioRef.current.currentTime = 0
-      audioRef.current = null
+  // Must be called synchronously inside a user tap/click so iOS Safari & Android PWAs
+  // unlock audio playback for subsequent async Kokoro synthesis.
+  const unlockAudio = useCallback(() => {
+    try {
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        audioCtxRef.current = createAudioContext()
+      }
+      const ctx = audioCtxRef.current
+      if (!ctx) return
+
+      if (ctx.state === 'suspended') {
+        void ctx.resume()
+      }
+
+      const silentBuffer = ctx.createBuffer(1, 1, 22050)
+      const src = ctx.createBufferSource()
+      src.buffer = silentBuffer
+      src.connect(ctx.destination)
+      src.start(0)
+    } catch {
+      // Ignore unlock errors; HTMLAudio fallback will still be attempted
     }
-    if (audioUrlRef.current) {
-      URL.revokeObjectURL(audioUrlRef.current)
-      audioUrlRef.current = null
+  }, [])
+
+  const stopAudioPlayback = useCallback(() => {
+    if (sourceNodeRef.current) {
+      try {
+        sourceNodeRef.current.onended = null
+        sourceNodeRef.current.stop()
+        sourceNodeRef.current.disconnect()
+      } catch {
+        // Ignore if already stopped
+      }
+      sourceNodeRef.current = null
+    }
+    if (fallbackAudioRef.current) {
+      fallbackAudioRef.current.pause()
+      fallbackAudioRef.current.currentTime = 0
+      fallbackAudioRef.current = null
+    }
+    if (fallbackUrlRef.current) {
+      URL.revokeObjectURL(fallbackUrlRef.current)
+      fallbackUrlRef.current = null
     }
     setIsSpeaking(false)
   }, [])
+
+  const playBlob = useCallback(
+    async (blob: Blob, id: number) => {
+      if (id !== requestIdRef.current) return
+      stopAudioPlayback()
+      setIsSpeaking(true)
+
+      // Prefer unlocked Web Audio API (works reliably after async synthesis on iOS/Android PWAs)
+      const ctx = audioCtxRef.current
+      if (ctx && ctx.state !== 'closed') {
+        try {
+          if (ctx.state === 'suspended') {
+            await ctx.resume()
+          }
+          const arrayBuf = await blob.arrayBuffer()
+          if (id !== requestIdRef.current) return
+          const decoded = await ctx.decodeAudioData(arrayBuf.slice(0))
+          if (id !== requestIdRef.current) return
+
+          const source = ctx.createBufferSource()
+          source.buffer = decoded
+          source.connect(ctx.destination)
+          sourceNodeRef.current = source
+          source.onended = () => {
+            if (sourceNodeRef.current === source) {
+              sourceNodeRef.current = null
+              setIsSpeaking(false)
+            }
+          }
+          source.start(0)
+          return
+        } catch {
+          // Fall back to HTMLAudioElement below
+        }
+      }
+
+      const url = URL.createObjectURL(blob)
+      fallbackUrlRef.current = url
+      const audio = new Audio(url)
+      fallbackAudioRef.current = audio
+
+      audio.onended = () => {
+        stopAudioPlayback()
+      }
+      audio.onerror = () => {
+        stopAudioPlayback()
+        setError('Audio playback failed in this browser.')
+      }
+
+      try {
+        await audio.play()
+      } catch {
+        stopAudioPlayback()
+        setError(
+          'Mobile browser blocked audio. Tap the speaker button again to play.',
+        )
+      }
+    },
+    [stopAudioPlayback],
+  )
 
   const cleanup = useCallback(() => {
     requestIdRef.current += 1
@@ -77,10 +182,14 @@ export function useKokoroTTS() {
   useEffect(() => {
     return () => {
       cleanup()
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+        void audioCtxRef.current.close()
+      }
     }
   }, [cleanup])
 
   const loadTTS = useCallback(() => {
+    unlockAudio()
     if (status === 'loading' || status === 'ready') return
 
     setStatus('loading')
@@ -111,28 +220,7 @@ export function useKokoroTTS() {
       }
 
       if (msg.type === 'audio') {
-        if (msg.id !== requestIdRef.current) return
-
-        stopAudioPlayback()
-        const url = URL.createObjectURL(msg.blob)
-        audioUrlRef.current = url
-        const audio = new Audio(url)
-        audioRef.current = audio
-
-        audio.onended = () => {
-          stopAudioPlayback()
-        }
-        audio.onerror = () => {
-          stopAudioPlayback()
-          setError('Audio playback failed in this browser.')
-        }
-
-        void audio.play().catch(() => {
-          stopAudioPlayback()
-          setError(
-            'Browser blocked autoplay. Tap the speaker icon on a comment to play.',
-          )
-        })
+        void playBlob(msg.blob, msg.id)
         return
       }
 
@@ -155,7 +243,7 @@ export function useKokoroTTS() {
     }
 
     worker.postMessage({ type: 'load' })
-  }, [cleanup, status, stopAudioPlayback])
+  }, [cleanup, playBlob, status, unlockAudio])
 
   const unloadTTS = useCallback(() => {
     cleanup()
@@ -172,6 +260,7 @@ export function useKokoroTTS() {
 
   const speak = useCallback(
     (text: string) => {
+      unlockAudio()
       const trimmed = text.trim()
       if (!trimmed || !workerRef.current || status !== 'ready') return
 
@@ -186,7 +275,7 @@ export function useKokoroTTS() {
         voice,
       })
     },
-    [status, stopAudioPlayback, voice],
+    [status, stopAudioPlayback, unlockAudio, voice],
   )
 
   return {
@@ -203,5 +292,6 @@ export function useKokoroTTS() {
     unloadTTS,
     speak,
     stopSpeaking,
+    unlockAudio,
   }
 }

@@ -340,6 +340,7 @@ function App() {
     unloadTTS,
     speak,
     stopSpeaking,
+    unlockAudio,
   } = useKokoroTTS()
 
   const effectiveOnline = networkOnline && connectionMode === 'online'
@@ -603,6 +604,10 @@ function App() {
         const move = game.move({ from, to, promotion: 'q' })
         if (!move) return false
 
+        if (ttsStatus === 'ready' && autoSpeak) {
+          unlockAudio()
+        }
+
         preMoveEvalRef.current = null
         clearSelection()
         syncFromGame()
@@ -617,6 +622,7 @@ function App() {
       }
     },
     [
+      autoSpeak,
       clearSelection,
       gameMode,
       handleAfterPlayerMove,
@@ -626,6 +632,8 @@ function App() {
       onlineGame,
       submitOnlineMove,
       syncFromGame,
+      ttsStatus,
+      unlockAudio,
     ],
   )
 
@@ -1027,6 +1035,7 @@ function App() {
         ttsStatus={ttsStatus}
         ttsProgress={ttsProgress}
         ttsProgressText={ttsProgressText}
+        ttsError={ttsError}
         isSpeaking={isSpeaking}
         onLoadTTS={loadTTS}
         onSpeak={speak}
