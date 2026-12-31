@@ -9,6 +9,8 @@ import {
 import { type EngineEvaluation, useStockfish } from './hooks/useStockfish'
 import { useLocalCoach } from './hooks/useLocalCoach'
 import { useKokoroTTS } from './hooks/useKokoroTTS'
+import { useAppwriteAuth } from './hooks/useAppwriteAuth'
+import { useMultiplayerGame } from './hooks/useMultiplayerGame'
 import { classicPieces } from './components/ClassicPieces'
 import { SplashScreen } from './components/SplashScreen'
 import { StartScreen } from './components/StartScreen'
@@ -21,6 +23,7 @@ import {
   formatEvalLabel,
   type MoveQuality,
 } from './utils/chessAnalysis'
+import type { OnlineGameDoc } from './lib/appwrite'
 import './App.css'
 
 const DIFFICULTIES: DifficultyPreset[] = [
@@ -71,6 +74,12 @@ interface GameSnapshot {
   isDraw: boolean
 }
 
+function getInitialRoomCode(): string {
+  if (typeof window === 'undefined') return ''
+  const params = new URLSearchParams(window.location.search)
+  return (params.get('room') ?? '').trim().toUpperCase().slice(0, 8)
+}
+
 function findKingSquare(game: Chess, color: Color): Square | null {
   const board = game.board()
   for (const row of board) {
@@ -105,7 +114,7 @@ function createSnapshot(game: Chess): GameSnapshot {
   }
 }
 
-function getGameStatus(
+function getAiGameStatus(
   snapshot: GameSnapshot,
   isEngineThinking: boolean,
 ): GameStatus {
@@ -168,6 +177,72 @@ function getGameStatus(
   }
 }
 
+function getPvpGameStatus(
+  game: OnlineGameDoc,
+  myColor: 'w' | 'b' | null,
+  inCheck: boolean,
+): GameStatus {
+  if (game.status === 'waiting') {
+    return {
+      tone: 'neutral',
+      text: 'Waiting for opponent to join...',
+      isGameOver: false,
+    }
+  }
+  if (game.status === 'abandoned') {
+    return { tone: 'draw', text: 'Room closed', isGameOver: true }
+  }
+  if (game.status === 'completed') {
+    if (game.winner === 'draw') {
+      return {
+        tone: 'draw',
+        text: `Draw (${game.endReason.replace(/_/g, ' ')})`,
+        isGameOver: true,
+      }
+    }
+    const iWon =
+      (game.winner === 'white' && myColor === 'w') ||
+      (game.winner === 'black' && myColor === 'b')
+    return {
+      tone: iWon ? 'win' : 'loss',
+      text: iWon
+        ? `You win (${game.endReason.replace(/_/g, ' ')})!`
+        : `${game.winner === 'white' ? game.whiteName : (game.blackName ?? 'Opponent')} wins (${game.endReason.replace(/_/g, ' ')})`,
+      isGameOver: true,
+    }
+  }
+
+  const isMyTurn = myColor !== null && game.turn === myColor
+  const colorLabel = myColor === 'b' ? 'Black' : 'White'
+  if (inCheck) {
+    return {
+      tone: 'check',
+      text: isMyTurn
+        ? `Check — Your turn (${colorLabel})`
+        : 'Check — Opponent to move',
+      isGameOver: false,
+    }
+  }
+  return {
+    tone: 'neutral',
+    text: isMyTurn
+      ? `Your turn (${colorLabel})`
+      : `Waiting for ${game.turn === 'w' ? game.whiteName : (game.blackName ?? 'opponent')}...`,
+    isGameOver: false,
+  }
+}
+
+function parseOnlineMoves(movesJson: string): string[] {
+  try {
+    const parsed = JSON.parse(movesJson) as unknown
+    return Array.isArray(parsed)
+      ? parsed.filter((m): m is string => typeof m === 'string')
+      : []
+  } catch {
+    return []
+  }
+}
+
 const INITIAL_SNAPSHOT: GameSnapshot = createSnapshot(new Chess())
 
 function App() {
@@ -176,10 +251,13 @@ function App() {
   const gameSessionRef = useRef(0)
   const preMoveEvalRef = useRef<EngineEvaluation | null>(null)
 
+  const [initialRoomCode] = useState(getInitialRoomCode)
   const [showSplash, setShowSplash] = useState(true)
   const [screen, setScreen] = useState<'start' | 'game'>('start')
+  const [gameMode, setGameMode] = useState<'ai' | 'pvp'>('ai')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [showNotation, setShowNotation] = useState(true)
+  const [copiedInvite, setCopiedInvite] = useState(false)
 
   const [snapshot, setSnapshot] = useState<GameSnapshot>(INITIAL_SNAPSHOT)
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null)
@@ -236,6 +314,38 @@ function App() {
     stopSpeaking,
   } = useKokoroTTS()
 
+  const {
+    userId,
+    displayName,
+    setDisplayName,
+    isAuthenticating,
+    authError,
+    isConfigured: isAppwriteConfigured,
+    ensureSignedIn,
+  } = useAppwriteAuth()
+
+  const handleMatchFound = useCallback(() => {
+    setSelectedSquare(null)
+    setLegalTargets([])
+    setGameMode('pvp')
+    setScreen('game')
+  }, [])
+
+  const {
+    activeGame: onlineGame,
+    myColor,
+    isSearchingMatch,
+    isBusy: isMultiplayerBusy,
+    error: mpError,
+    createRoom,
+    joinRoom,
+    startQuickMatch,
+    cancelQuickMatch,
+    submitOnlineMove,
+    resignOnlineGame,
+    leaveOnlineGame,
+  } = useMultiplayerGame(userId, handleMatchFound)
+
   useEffect(() => {
     const handleOnline = () => setIsOnline(true)
     const handleOffline = () => setIsOnline(false)
@@ -268,12 +378,12 @@ function App() {
   )
 
   useEffect(() => {
-    if (!isEngineReady) return
+    if (!isEngineReady || gameMode !== 'ai') return
     const game = gameRef.current
     if (game.turn() === 'w' && !game.isGameOver()) {
       void primePreMoveEval(game.fen(), gameSessionRef.current)
     }
-  }, [isEngineReady, primePreMoveEval])
+  }, [gameMode, isEngineReady, primePreMoveEval])
 
   const handleAfterPlayerMove = useCallback(
     async (
@@ -352,8 +462,51 @@ function App() {
     ],
   )
 
-  const attemptPlayerMove = useCallback(
+  // Compute PvP board state derived from the Realtime Appwrite document
+  const pvpDerived = useMemo(() => {
+    if (!onlineGame) return null
+    const chess = new Chess()
+    const history = parseOnlineMoves(onlineGame.movesJson)
+    for (const san of history) {
+      try {
+        chess.move(san)
+      } catch {
+        break
+      }
+    }
+    return createSnapshot(chess)
+  }, [onlineGame])
+
+  const activeSnapshot =
+    gameMode === 'pvp' && pvpDerived ? pvpDerived : snapshot
+
+  const attemptMove = useCallback(
     (from: string, to: string): boolean => {
+      if (gameMode === 'pvp') {
+        if (
+          !onlineGame ||
+          onlineGame.status !== 'active' ||
+          !myColor ||
+          onlineGame.turn !== myColor ||
+          isMultiplayerBusy
+        ) {
+          return false
+        }
+
+        // Validate move locally first for snappy snap-back on illegal drops
+        try {
+          const validator = new Chess(onlineGame.fen)
+          const legal = validator.move({ from, to, promotion: 'q' })
+          if (!legal) return false
+        } catch {
+          return false
+        }
+
+        clearSelection()
+        void submitOnlineMove(from, to, 'q')
+        return true
+      }
+
       const game = gameRef.current
       if (game.isGameOver() || game.turn() !== 'w' || isEngineThinking) {
         return false
@@ -379,21 +532,50 @@ function App() {
         return false
       }
     },
-    [clearSelection, handleAfterPlayerMove, isEngineThinking, syncFromGame],
+    [
+      clearSelection,
+      gameMode,
+      handleAfterPlayerMove,
+      isEngineThinking,
+      isMultiplayerBusy,
+      myColor,
+      onlineGame,
+      submitOnlineMove,
+      syncFromGame,
+    ],
   )
 
   const handlePieceDrop = useCallback(
     ({ sourceSquare, targetSquare }: PieceDropHandlerArgs): boolean => {
       if (!targetSquare || sourceSquare === targetSquare) return false
-      return attemptPlayerMove(sourceSquare, targetSquare)
+      return attemptMove(sourceSquare, targetSquare)
     },
-    [attemptPlayerMove],
+    [attemptMove],
   )
 
   const handleSquareClick = useCallback(
     ({ square }: SquareHandlerArgs) => {
-      const game = gameRef.current
-      if (game.isGameOver() || game.turn() !== 'w' || isEngineThinking) {
+      const mySide: Color = gameMode === 'pvp' ? (myColor ?? 'w') : 'w'
+      const chessForLookup =
+        gameMode === 'pvp' && onlineGame
+          ? new Chess(onlineGame.fen)
+          : gameRef.current
+
+      if (gameMode === 'pvp') {
+        if (
+          !onlineGame ||
+          onlineGame.status !== 'active' ||
+          !myColor ||
+          onlineGame.turn !== myColor ||
+          isMultiplayerBusy
+        ) {
+          return
+        }
+      } else if (
+        chessForLookup.isGameOver() ||
+        chessForLookup.turn() !== 'w' ||
+        isEngineThinking
+      ) {
         return
       }
 
@@ -404,28 +586,41 @@ function App() {
           clearSelection()
           return
         }
-        const moved = attemptPlayerMove(selectedSquare, typedSquare)
+        const moved = attemptMove(selectedSquare, typedSquare)
         if (moved) return
       }
 
-      const piece = game.get(typedSquare)
-      if (piece && piece.color === 'w') {
-        const moves = game.moves({ square: typedSquare, verbose: true })
+      const piece = chessForLookup.get(typedSquare)
+      if (piece && piece.color === mySide) {
+        const moves = chessForLookup.moves({
+          square: typedSquare,
+          verbose: true,
+        })
         setSelectedSquare(typedSquare)
         setLegalTargets(
           moves.map((m) => ({
             square: m.to,
-            isCapture: Boolean(game.get(m.to)),
+            isCapture: Boolean(chessForLookup.get(m.to)),
           })),
         )
       } else {
         clearSelection()
       }
     },
-    [attemptPlayerMove, clearSelection, isEngineThinking, selectedSquare],
+    [
+      attemptMove,
+      clearSelection,
+      gameMode,
+      isEngineThinking,
+      isMultiplayerBusy,
+      myColor,
+      onlineGame,
+      selectedSquare,
+    ],
   )
 
   const handleUndo = useCallback(() => {
+    if (gameMode !== 'ai') return
     const game = gameRef.current
     if (game.history().length === 0) return
 
@@ -445,7 +640,14 @@ function App() {
     if (isEngineReady && !game.isGameOver()) {
       void primePreMoveEval(game.fen(), session)
     }
-  }, [clearSelection, isEngineReady, primePreMoveEval, stopThinking, syncFromGame])
+  }, [
+    clearSelection,
+    gameMode,
+    isEngineReady,
+    primePreMoveEval,
+    stopThinking,
+    syncFromGame,
+  ])
 
   const handleNewGame = useCallback(() => {
     const session = ++gameSessionRef.current
@@ -470,37 +672,90 @@ function App() {
     syncFromGame,
   ])
 
-  const handleStartNewGame = useCallback(() => {
+  const handleStartNewAiGame = useCallback(() => {
+    leaveOnlineGame()
+    setGameMode('ai')
     handleNewGame()
     setScreen('game')
-  }, [handleNewGame])
+  }, [handleNewGame, leaveOnlineGame])
+
+  const handleCreateRoom = useCallback(async () => {
+    const auth = await ensureSignedIn()
+    if (!auth) return
+    const game = await createRoom(auth.profile.displayName)
+    if (game) {
+      clearSelection()
+      setGameMode('pvp')
+      setScreen('game')
+    }
+  }, [clearSelection, createRoom, ensureSignedIn])
+
+  const handleJoinRoom = useCallback(
+    async (code: string) => {
+      const auth = await ensureSignedIn()
+      if (!auth) return
+      const game = await joinRoom(code, auth.profile.displayName)
+      if (game) {
+        clearSelection()
+        setGameMode('pvp')
+        setScreen('game')
+      }
+    },
+    [clearSelection, ensureSignedIn, joinRoom],
+  )
+
+  const handleStartQuickMatch = useCallback(async () => {
+    const auth = await ensureSignedIn()
+    if (!auth) return
+    const game = await startQuickMatch(auth.profile.displayName)
+    if (game) {
+      clearSelection()
+      setGameMode('pvp')
+      setScreen('game')
+    }
+  }, [clearSelection, ensureSignedIn, startQuickMatch])
+
+  const handleCopyInvite = useCallback(async () => {
+    if (!onlineGame?.roomCode) return
+    const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${onlineGame.roomCode}`
+    try {
+      await navigator.clipboard.writeText(inviteUrl)
+      setCopiedInvite(true)
+      window.setTimeout(() => setCopiedInvite(false), 2000)
+    } catch {
+      // Fallback: copy failed silently
+    }
+  }, [onlineGame])
 
   const handleSplashFinish = useCallback(() => {
     setShowSplash(false)
   }, [])
 
-  const status = getGameStatus(snapshot, isEngineThinking)
+  const status: GameStatus =
+    gameMode === 'pvp' && onlineGame
+      ? getPvpGameStatus(onlineGame, myColor, activeSnapshot.inCheck)
+      : getAiGameStatus(activeSnapshot, isEngineThinking)
 
   const movePairs = useMemo<MovePair[]>(() => {
     const pairs: MovePair[] = []
-    for (let i = 0; i < snapshot.history.length; i += 2) {
+    for (let i = 0; i < activeSnapshot.history.length; i += 2) {
       pairs.push({
         moveNumber: i / 2 + 1,
-        white: snapshot.history[i],
-        black: snapshot.history[i + 1],
+        white: activeSnapshot.history[i],
+        black: activeSnapshot.history[i + 1],
       })
     }
     return pairs
-  }, [snapshot.history])
+  }, [activeSnapshot.history])
 
   const squareStyles = useMemo<Record<string, React.CSSProperties>>(() => {
     const styles: Record<string, React.CSSProperties> = {}
 
-    if (snapshot.lastMove) {
-      styles[snapshot.lastMove.from] = {
+    if (activeSnapshot.lastMove) {
+      styles[activeSnapshot.lastMove.from] = {
         backgroundColor: 'rgba(246, 246, 105, 0.58)',
       }
-      styles[snapshot.lastMove.to] = {
+      styles[activeSnapshot.lastMove.to] = {
         backgroundColor: 'rgba(186, 202, 43, 0.65)',
       }
     }
@@ -520,8 +775,8 @@ function App() {
       }
     }
 
-    if (snapshot.kingInCheckSquare) {
-      styles[snapshot.kingInCheckSquare] = {
+    if (activeSnapshot.kingInCheckSquare) {
+      styles[activeSnapshot.kingInCheckSquare] = {
         background:
           'radial-gradient(circle, rgba(239, 68, 68, 0.85) 0%, rgba(239, 68, 68, 0.35) 75%)',
       }
@@ -529,26 +784,37 @@ function App() {
 
     return styles
   }, [
+    activeSnapshot.kingInCheckSquare,
+    activeSnapshot.lastMove,
     legalTargets,
     selectedSquare,
-    snapshot.kingInCheckSquare,
-    snapshot.lastMove,
   ])
 
   const canPlayerMove =
-    isEngineReady &&
-    !isEngineThinking &&
-    !status.isGameOver &&
-    snapshot.turn === 'w'
+    gameMode === 'pvp'
+      ? Boolean(
+          onlineGame &&
+            onlineGame.status === 'active' &&
+            myColor &&
+            onlineGame.turn === myColor &&
+            !isMultiplayerBusy,
+        )
+      : isEngineReady &&
+        !isEngineThinking &&
+        !status.isGameOver &&
+        activeSnapshot.turn === 'w'
+
+  const boardOrientation: 'white' | 'black' =
+    gameMode === 'pvp' && myColor === 'b' ? 'black' : 'white'
 
   const boardOptions = useMemo<ChessboardOptions>(
     () => ({
       id: 'offline-chess-board',
-      position: snapshot.fen,
+      position: activeSnapshot.fen,
       onPieceDrop: handlePieceDrop,
       onSquareClick: handleSquareClick,
       allowDragging: canPlayerMove,
-      boardOrientation: 'white',
+      boardOrientation,
       showNotation,
       animationDurationInMs: 180,
       pieces: classicPieces,
@@ -563,14 +829,23 @@ function App() {
       },
     }),
     [
+      activeSnapshot.fen,
+      boardOrientation,
       canPlayerMove,
       handlePieceDrop,
       handleSquareClick,
       showNotation,
-      snapshot.fen,
       squareStyles,
     ],
   )
+
+  const hasActiveGame =
+    (gameMode === 'ai' && snapshot.history.length > 0 && !status.isGameOver) ||
+    (gameMode === 'pvp' &&
+      Boolean(
+        onlineGame &&
+          (onlineGame.status === 'active' || onlineGame.status === 'waiting'),
+      ))
 
   return (
     <>
@@ -615,15 +890,27 @@ function App() {
 
       {screen === 'start' ? (
         <StartScreen
-          hasActiveGame={snapshot.history.length > 0 && !status.isGameOver}
+          hasActiveGame={hasActiveGame}
           isEngineReady={isEngineReady}
           isOnline={isOnline}
+          isAppwriteConfigured={isAppwriteConfigured}
           difficultyLabel={difficulty.label}
           coachLoaded={coachStatus === 'ready'}
           voiceLoaded={ttsStatus === 'ready'}
-          onNewGame={handleStartNewGame}
+          displayName={displayName}
+          onDisplayNameChange={setDisplayName}
+          initialRoomCode={initialRoomCode}
+          isAuthenticating={isAuthenticating}
+          isMultiplayerBusy={isMultiplayerBusy}
+          isSearchingMatch={isSearchingMatch}
+          multiplayerError={authError ?? mpError}
+          onNewGame={handleStartNewAiGame}
           onResumeGame={() => setScreen('game')}
           onOpenSettings={() => setSettingsOpen(true)}
+          onCreateRoom={() => void handleCreateRoom()}
+          onJoinRoom={(code) => void handleJoinRoom(code)}
+          onStartQuickMatch={() => void handleStartQuickMatch()}
+          onCancelQuickMatch={() => void cancelQuickMatch()}
         />
       ) : (
         <div className="app-shell">
@@ -646,20 +933,30 @@ function App() {
               />
               <div>
                 <h1>Chess PWA</h1>
-                <p className="subtitle">vs. Stockfish · {difficulty.label}</p>
+                <p className="subtitle">
+                  {gameMode === 'pvp' && onlineGame
+                    ? `${onlineGame.whiteName} vs. ${onlineGame.blackName ?? 'Waiting...'}`
+                    : `vs. Stockfish · ${difficulty.label}`}
+                </p>
               </div>
             </div>
 
             <div className="header-badges" aria-label="Game controls and status">
-              <span
-                className={`pill ${isEngineReady ? 'pill-ok' : 'pill-warn'}`}
-              >
-                {engineError
-                  ? 'Engine error'
-                  : isEngineReady
-                    ? 'Stockfish'
-                    : 'Loading...'}
-              </span>
+              {gameMode === 'pvp' ? (
+                <span className="pill pill-ok">
+                  {onlineGame?.isRated ? 'Rated PvP' : 'Room PvP'}
+                </span>
+              ) : (
+                <span
+                  className={`pill ${isEngineReady ? 'pill-ok' : 'pill-warn'}`}
+                >
+                  {engineError
+                    ? 'Engine error'
+                    : isEngineReady
+                      ? 'Stockfish'
+                      : 'Loading...'}
+                </span>
+              )}
               {!isOnline && <span className="pill pill-offline">Offline</span>}
               <button
                 type="button"
@@ -684,17 +981,39 @@ function App() {
                   <span className="status-dot" aria-hidden="true" />
                   <span>{status.text}</span>
                 </span>
-                <span
-                  className="eval-badge"
-                  title="Stockfish position evaluation (White's perspective)"
-                >
-                  Eval {evalLabel}
-                </span>
+                {gameMode === 'ai' && (
+                  <span
+                    className="eval-badge"
+                    title="Stockfish position evaluation (White's perspective)"
+                  >
+                    Eval {evalLabel}
+                  </span>
+                )}
               </div>
 
-              {engineError && (
+              {gameMode === 'pvp' &&
+                onlineGame?.status === 'waiting' &&
+                onlineGame.roomCode && (
+                  <div className="room-invite-banner">
+                    <div>
+                      <span className="panel-meta">Share Room Code</span>
+                      <strong className="room-code-display">
+                        {onlineGame.roomCode}
+                      </strong>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => void handleCopyInvite()}
+                    >
+                      {copiedInvite ? 'Copied!' : 'Copy Invite Link'}
+                    </button>
+                  </div>
+                )}
+
+              {(engineError || mpError) && (
                 <div className="alert-error" role="alert">
-                  {engineError}
+                  {gameMode === 'pvp' ? mpError : engineError}
                 </div>
               )}
 
@@ -703,113 +1022,162 @@ function App() {
               </div>
 
               <div className="controls-bar">
-                <div className="action-buttons">
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={handleUndo}
-                    disabled={snapshot.history.length === 0}
-                  >
-                    Undo
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={handleNewGame}
-                  >
-                    New Game
-                  </button>
-                </div>
+                {gameMode === 'pvp' ? (
+                  <>
+                    <div className="action-buttons">
+                      {onlineGame?.status === 'active' ||
+                      onlineGame?.status === 'waiting' ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => void resignOnlineGame()}
+                          disabled={isMultiplayerBusy}
+                        >
+                          {onlineGame.status === 'waiting'
+                            ? 'Cancel Room'
+                            : 'Resign'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => {
+                            leaveOnlineGame()
+                            setScreen('start')
+                          }}
+                        >
+                          Back to Lobby
+                        </button>
+                      )}
+                    </div>
+                    <span className="panel-meta">
+                      Playing as {myColor === 'b' ? 'Black' : 'White'}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <div className="action-buttons">
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={handleUndo}
+                        disabled={snapshot.history.length === 0}
+                      >
+                        Undo
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={handleNewGame}
+                      >
+                        New Game
+                      </button>
+                    </div>
 
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setSettingsOpen(true)}
-                >
-                  {difficulty.label} · ⚙ Options
-                </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setSettingsOpen(true)}
+                    >
+                      {difficulty.label} · ⚙ Options
+                    </button>
+                  </>
+                )}
               </div>
             </section>
 
             <aside className="side-column">
-              <section
-                className="panel coach-panel"
-                aria-labelledby="coach-heading"
-              >
-                <div className="panel-header">
-                  <div>
-                    <h2 id="coach-heading">Coach Commentary</h2>
-                    <p className="panel-meta">
-                      {coachStatus === 'ready'
-                        ? 'Stockfish + Local WebLLM'
-                        : 'Stockfish Analysis'}
-                      {ttsStatus === 'ready' ? ' · Kokoro Voice On' : ''}
-                    </p>
+              {gameMode === 'ai' ? (
+                <section
+                  className="panel coach-panel"
+                  aria-labelledby="coach-heading"
+                >
+                  <div className="panel-header">
+                    <div>
+                      <h2 id="coach-heading">Coach Commentary</h2>
+                      <p className="panel-meta">
+                        {coachStatus === 'ready'
+                          ? 'Stockfish + Local WebLLM'
+                          : 'Stockfish Analysis'}
+                        {ttsStatus === 'ready' ? ' · Kokoro Voice On' : ''}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setSettingsOpen(true)}
+                    >
+                      {coachStatus === 'ready' || ttsStatus === 'ready'
+                        ? '⚙ Voice / LLM'
+                        : '+ AI / Voice'}
+                    </button>
                   </div>
 
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => setSettingsOpen(true)}
-                  >
-                    {coachStatus === 'ready' || ttsStatus === 'ready'
-                      ? '⚙ Voice / LLM'
-                      : '+ AI / Voice'}
-                  </button>
-                </div>
-
-                <div className="coach-feed" aria-live="polite">
-                  {isCommenting && (
-                    <p className="coach-thinking">
-                      Analyzing move with Stockfish + AI Coach...
-                    </p>
-                  )}
-                  {comments.length === 0 && !isCommenting ? (
-                    <p className="coach-hint">
-                      Make a move as White for instant Stockfish move grades.
-                      Open <strong>Settings</strong> to enable the local WebLLM
-                      coach or Kokoro voice.
-                    </p>
-                  ) : (
-                    <ul className="comment-list">
-                      {comments.map((entry) => (
-                        <li key={entry.id} className="comment-item">
-                          <div className="comment-top">
-                            <span className="comment-move">
-                              {entry.moveSan}
-                            </span>
-                            <span
-                              className={`quality-pill quality-${entry.quality}`}
-                            >
-                              {QUALITY_LABELS[entry.quality]}
-                            </span>
-                            <span className="comment-eval">
-                              {entry.evalLabel}
-                            </span>
-                            {entry.bestMoveSan && (
-                              <span className="comment-best">
-                                Best: {entry.bestMoveSan}
+                  <div className="coach-feed" aria-live="polite">
+                    {isCommenting && (
+                      <p className="coach-thinking">
+                        Analyzing move with Stockfish + AI Coach...
+                      </p>
+                    )}
+                    {comments.length === 0 && !isCommenting ? (
+                      <p className="coach-hint">
+                        Make a move as White for instant Stockfish move grades.
+                        Open <strong>Settings</strong> to enable the local
+                        WebLLM coach or Kokoro voice.
+                      </p>
+                    ) : (
+                      <ul className="comment-list">
+                        {comments.map((entry) => (
+                          <li key={entry.id} className="comment-item">
+                            <div className="comment-top">
+                              <span className="comment-move">
+                                {entry.moveSan}
                               </span>
-                            )}
-                            {ttsStatus === 'ready' && (
-                              <button
-                                type="button"
-                                className="btn-speak"
-                                onClick={() => speak(entry.text)}
-                                aria-label={`Speak comment for ${entry.moveSan}`}
-                                title="Speak comment"
+                              <span
+                                className={`quality-pill quality-${entry.quality}`}
                               >
-                                🔊
-                              </button>
-                            )}
-                          </div>
-                          <span className="comment-text">{entry.text}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </section>
+                                {QUALITY_LABELS[entry.quality]}
+                              </span>
+                              <span className="comment-eval">
+                                {entry.evalLabel}
+                              </span>
+                              {entry.bestMoveSan && (
+                                <span className="comment-best">
+                                  Best: {entry.bestMoveSan}
+                                </span>
+                              )}
+                              {ttsStatus === 'ready' && (
+                                <button
+                                  type="button"
+                                  className="btn-speak"
+                                  onClick={() => speak(entry.text)}
+                                  aria-label={`Speak comment for ${entry.moveSan}`}
+                                  title="Speak comment"
+                                >
+                                  🔊
+                                </button>
+                              )}
+                            </div>
+                            <span className="comment-text">{entry.text}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </section>
+              ) : (
+                <section className="panel" aria-label="Online match info">
+                  <div className="panel-header">
+                    <h2>Online Match</h2>
+                    <span className="panel-meta">Fair Play Mode</span>
+                  </div>
+                  <p className="coach-hint">
+                    Live Stockfish eval and AI Coach are disabled during online
+                    PvP matches. Moves are validated server-side via Appwrite.
+                  </p>
+                </section>
+              )}
 
               <section
                 className="panel history-panel"
@@ -818,7 +1186,7 @@ function App() {
                 <div className="panel-header">
                   <h2 id="move-history-caption">Move History</h2>
                   <span className="panel-meta">
-                    {snapshot.history.length} plies
+                    {activeSnapshot.history.length} plies
                   </span>
                 </div>
 
@@ -840,7 +1208,7 @@ function App() {
                       {movePairs.length === 0 ? (
                         <tr>
                           <td colSpan={3} className="empty-history">
-                            No moves yet. Drag or tap a White piece to begin.
+                            No moves yet.
                           </td>
                         </tr>
                       ) : (
