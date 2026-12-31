@@ -24,6 +24,16 @@ jobs:
             exit 1
           fi
 
+      - name: Install function dependencies
+        run: npm install --prefix functions/chess-api
+
+      - name: Push TablesDB schema (pure v2+ TablesDB API)
+        env:
+          APPWRITE_ENDPOINT: ${{ vars.VITE_APPWRITE_ENDPOINT }}
+          APPWRITE_PROJECT_ID: ${{ vars.VITE_APPWRITE_PROJECT_ID }}
+          APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
+        run: node scripts/push-tables.mjs
+
       - name: Configure Appwrite CLI
         env:
           APPWRITE_ENDPOINT: ${{ vars.VITE_APPWRITE_ENDPOINT }}
@@ -34,9 +44,6 @@ jobs:
             --endpoint "$APPWRITE_ENDPOINT" \
             --project-id "$APPWRITE_PROJECT_ID" \
             --key "$APPWRITE_API_KEY"
-
-      - name: Push database tables
-        run: npx -y appwrite-cli@latest push tables --all --force
 
       - name: Push chess-api function
         run: npx -y appwrite-cli@latest push functions --all --force
