@@ -1,7 +1,18 @@
 name: Deploy Appwrite Backend
 
 on:
+  push:
+    branches: ['main']
+    paths:
+      - 'appwrite.config.json'
+      - 'functions/**'
+      - 'scripts/push-tables.mjs'
+      - '.github/workflows/deploy-appwrite.yml'
   workflow_dispatch:
+
+concurrency:
+  group: 'appwrite-backend'
+  cancel-in-progress: true
 
 jobs:
   deploy-appwrite:
