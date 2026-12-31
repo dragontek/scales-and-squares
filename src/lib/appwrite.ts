@@ -4,6 +4,7 @@ import {
   Client,
   ExecutionMethod,
   Functions,
+  ID,
   Query,
   Realtime,
   TablesDB,
@@ -28,7 +29,16 @@ export const TABLES = {
   PROFILES: 'profiles',
   GAMES: 'games',
   QUEUE: 'matchmaking_queue',
+  LEADERBOARD_STATS: 'leaderboard_stats',
 } as const
+
+export type LeaderboardCategory =
+  | 'pvp'
+  | 'beginner'
+  | 'casual'
+  | 'intermediate'
+  | 'advanced'
+  | 'master'
 
 export const isAppwriteConfigured = Boolean(endpoint && projectId)
 
@@ -41,7 +51,7 @@ export const account = new Account(appwriteClient)
 export const tablesDB = new TablesDB(appwriteClient)
 export const functions = new Functions(appwriteClient)
 export const realtime = new Realtime(appwriteClient)
-export { Channel }
+export { Channel, ID }
 
 export interface ProfileRow extends Models.Row {
   displayName: string
@@ -50,6 +60,18 @@ export interface ProfileRow extends Models.Row {
   draws: number
   rating: number
   gamesPlayed: number
+}
+
+export interface LeaderboardStatRow extends Models.Row {
+  userId: string
+  displayName: string
+  category: LeaderboardCategory
+  wins: number
+  losses: number
+  draws: number
+  gamesPlayed: number
+  winRate: number
+  rating: number
 }
 
 export interface OnlineGameRow extends Models.Row {
@@ -83,7 +105,7 @@ export async function callChessApi<T>(
 ): Promise<T> {
   if (!isAppwriteConfigured) {
     throw new Error(
-      'Appwrite is not configured yet. Set VITE_APPWRITE_ENDPOINT and VITE_APPWRITE_PROJECT_ID to enable online multiplayer.',
+      'Appwrite is not configured yet. Set VITE_APPWRITE_ENDPOINT and VITE_APPWRITE_PROJECT_ID to enable online mode.',
     )
   }
 
@@ -120,16 +142,41 @@ export async function callChessApi<T>(
   return parsed
 }
 
-export async function fetchLeaderboard(limit = 25): Promise<ProfileRow[]> {
+export async function fetchLeaderboardByCategory(
+  category: LeaderboardCategory,
+  sortBy: 'wins' | 'rating' = category === 'pvp' ? 'rating' : 'wins',
+  limit = 25,
+): Promise<LeaderboardStatRow[]> {
   if (!isAppwriteConfigured) return []
-  const response = await tablesDB.listRows<ProfileRow>({
+
+  const orderQueries =
+    sortBy === 'rating'
+      ? [Query.orderDesc('rating'), Query.orderDesc('wins')]
+      : [Query.orderDesc('wins'), Query.orderDesc('winRate')]
+
+  const response = await tablesDB.listRows<LeaderboardStatRow>({
     databaseId: APPWRITE_DB_ID,
-    tableId: TABLES.PROFILES,
+    tableId: TABLES.LEADERBOARD_STATS,
     queries: [
-      Query.orderDesc('rating'),
-      Query.orderDesc('wins'),
+      Query.equal('category', category),
+      ...orderQueries,
       Query.limit(limit),
     ],
   })
   return response.rows
+}
+
+export async function recordAiGameResult(
+  difficulty: Exclude<LeaderboardCategory, 'pvp'>,
+  outcome: 'win' | 'loss' | 'draw',
+  displayName?: string,
+): Promise<LeaderboardStatRow | null> {
+  if (!isAppwriteConfigured) return null
+  const { stat } = await callChessApi<{ stat: LeaderboardStatRow }>({
+    action: 'record-ai-result',
+    difficulty,
+    outcome,
+    displayName,
+  })
+  return stat
 }
