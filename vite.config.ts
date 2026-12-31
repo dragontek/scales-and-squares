@@ -7,6 +7,9 @@ const base = process.env.VITE_BASE_PATH ?? '/'
 // https://vite.dev/config/
 export default defineConfig({
   base,
+  worker: {
+    format: 'es',
+  },
   plugins: [
     react(),
     VitePWA({
@@ -38,16 +41,22 @@ export default defineConfig({
         // Allow caching stockfish-19-lite-single.wasm (~1.8 MB) for full offline play
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,wasm}'],
-        // Keep optional WebLLM coach runtime out of initial precache; cache on demand instead
-        globIgnores: ['**/coach.worker*.js', '**/lib-*.js'],
+        // Keep optional WebLLM & Kokoro TTS runtimes out of initial precache; cache on demand instead
+        globIgnores: [
+          '**/coach.worker*.js',
+          '**/tts.worker*.js',
+          '**/lib-*.js',
+          '**/ort-wasm-*.wasm',
+        ],
         runtimeCaching: [
           {
-            urlPattern: /assets\/(coach\.worker|lib)-.*\.js$/i,
+            urlPattern:
+              /assets\/((coach\.worker|tts\.worker|lib)-.*\.js|ort-wasm-.*\.wasm)$/i,
             handler: 'CacheFirst',
             options: {
-              cacheName: 'webllm-runtime',
+              cacheName: 'ai-worker-runtime',
               expiration: {
-                maxEntries: 4,
+                maxEntries: 6,
                 maxAgeSeconds: 60 * 60 * 24 * 30,
               },
             },
