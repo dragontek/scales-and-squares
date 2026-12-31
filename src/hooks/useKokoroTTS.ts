@@ -3,12 +3,16 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 export type TTSStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 export type KokoroVoiceId =
-  | 'af_heart'
-  | 'af_bella'
-  | 'am_michael'
-  | 'am_fenrir'
-  | 'bf_emma'
   | 'bm_george'
+  | 'bf_emma'
+  | 'bm_daniel'
+  | 'bf_alice'
+  | 'bm_fable'
+  | 'bm_lewis'
+  | 'bf_isabella'
+  | 'bf_lily'
+  | 'af_heart'
+  | 'am_michael'
 
 export interface KokoroVoiceOption {
   id: KokoroVoiceId
@@ -16,12 +20,16 @@ export interface KokoroVoiceOption {
 }
 
 export const KOKORO_VOICES: KokoroVoiceOption[] = [
-  { id: 'af_heart', label: 'Heart (US Female)' },
-  { id: 'af_bella', label: 'Bella (US Female)' },
-  { id: 'am_michael', label: 'Michael (US Male)' },
-  { id: 'am_fenrir', label: 'Fenrir (US Male)' },
-  { id: 'bf_emma', label: 'Emma (UK Female)' },
   { id: 'bm_george', label: 'George (UK Male)' },
+  { id: 'bf_emma', label: 'Emma (UK Female)' },
+  { id: 'bm_daniel', label: 'Daniel (UK Male)' },
+  { id: 'bf_alice', label: 'Alice (UK Female)' },
+  { id: 'bm_fable', label: 'Fable (UK Male)' },
+  { id: 'bm_lewis', label: 'Lewis (UK Male)' },
+  { id: 'bf_isabella', label: 'Isabella (UK Female)' },
+  { id: 'bf_lily', label: 'Lily (UK Female)' },
+  { id: 'af_heart', label: 'Heart (US Female)' },
+  { id: 'am_michael', label: 'Michael (US Male)' },
 ]
 
 type WorkerMessage =
@@ -41,7 +49,7 @@ export function useKokoroTTS() {
   const [progressText, setProgressText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [isSpeaking, setIsSpeaking] = useState(false)
-  const [voice, setVoice] = useState<KokoroVoiceId>('af_heart')
+  const [voice, setVoice] = useState<KokoroVoiceId>('bm_george')
   const [autoSpeak, setAutoSpeak] = useState(true)
 
   const stopAudioPlayback = useCallback(() => {

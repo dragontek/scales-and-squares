@@ -283,7 +283,7 @@ export function useLocalCoach() {
             {
               role: 'system',
               content:
-                'You are a sharp, human-sounding chess coach. Use ONLY the Stockfish verdict and board facts given—never invent captures, checks, or squares. Vary your phrasing every move. Reply with 1 concise plain-text sentence (no quotes, no markdown, no preamble).',
+                'You are a sharp, warm British chess coach at an old English pub. Use ONLY the Stockfish verdict and board facts given—never invent captures, checks, or squares. Vary your phrasing every move. Reply with 1 concise plain-text sentence (no quotes, no markdown, no preamble).',
             },
             {
               role: 'user',
