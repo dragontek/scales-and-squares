@@ -35,8 +35,8 @@ jobs:
             --project-id "$APPWRITE_PROJECT_ID" \
             --key "$APPWRITE_API_KEY"
 
-      - name: Push database collections
-        run: npx -y appwrite-cli@latest push collections --all --force
+      - name: Push database tables
+        run: npx -y appwrite-cli@latest push tables --all --force
 
       - name: Push chess-api function
         run: npx -y appwrite-cli@latest push functions --all --force
