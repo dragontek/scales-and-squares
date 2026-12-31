@@ -83,6 +83,7 @@ class TablesClient:
             method=method,
             headers={
                 "Content-Type": "application/json",
+                "User-Agent": "ScalesAndSquares-Appwrite/1.0",
                 "X-Appwrite-Project": self.project_id,
                 "X-Appwrite-Key": self.api_key,
             },
@@ -268,9 +269,15 @@ def main(context):
     if not user_id:
         return context.res.json({"error": "Authentication required."}, 401)
 
-    endpoint = os.environ.get(
-        "APPWRITE_FUNCTION_API_ENDPOINT", "https://cloud.appwrite.io/v1"
-    )
+    raw_endpoint = os.environ.get("APPWRITE_FUNCTION_API_ENDPOINT", "").strip()
+    if (
+        not raw_endpoint
+        or "localhost" in raw_endpoint
+        or "127.0.0.1" in raw_endpoint
+    ):
+        endpoint = os.environ.get("APPWRITE_ENDPOINT", "https://dragontek.io/v1")
+    else:
+        endpoint = raw_endpoint
     project_id = os.environ.get("APPWRITE_FUNCTION_PROJECT_ID", "")
     api_key = headers.get("x-appwrite-key") or os.environ.get("APPWRITE_API_KEY", "")
 
