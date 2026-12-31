@@ -27,7 +27,7 @@ export function InstallBanner({
         className="install-icon"
       />
       <div className="install-copy">
-        <strong>Install Chess PWA</strong>
+        <strong>Install Scale &amp; Square</strong>
         {canPromptInstall ? (
           <span>Add to your home screen for full-screen offline play.</span>
         ) : (

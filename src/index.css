@@ -1,16 +1,27 @@
 :root {
   color-scheme: dark;
-  --bg: #302e2b;
-  --surface: #262421;
-  --surface-elevated: #3c3a36;
-  --border: rgba(255, 255, 255, 0.1);
-  --text: #f5f5f4;
-  --text-muted: #a8a5a0;
-  --accent: #81b64c;
-  --accent-strong: #769656;
-  --warn: #f5b942;
-  --danger: #e5534b;
+  /* Old English Pub Walnut, Brass & Baize Palette */
+  --bg: #1b140f;
+  --bg-glow: #2e2218;
+  --surface: #251c15;
+  --surface-elevated: #32261d;
+  --border: rgba(200, 155, 60, 0.24);
+  --border-subtle: rgba(243, 233, 210, 0.1);
+  --text: #f3e9d2;
+  --text-muted: #b5a48b;
+  --accent: #c89b3c;
+  --accent-strong: #a77c27;
+  --baize: #3a6b4c;
+  --baize-bright: #4e8a64;
+  --warn: #e9b949;
+  --danger: #d14949;
   --radius: 10px;
+  --font-display:
+    Georgia,
+    'Palatino Linotype',
+    'Book Antiqua',
+    Palatino,
+    serif;
   font-family:
     system-ui,
     -apple-system,
@@ -31,7 +42,11 @@ html,
 body {
   margin: 0;
   min-block-size: 100dvh;
-  background: var(--bg);
+  background: radial-gradient(
+    circle at top,
+    var(--bg-glow) 0%,
+    var(--bg) 62%
+  );
   color: var(--text);
   -webkit-font-smoothing: antialiased;
 }
@@ -40,8 +55,16 @@ body {
   min-block-size: 100dvh;
 }
 
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  letter-spacing: 0.01em;
+}
+
 button,
-select {
+select,
+input {
   font: inherit;
   color: inherit;
 }

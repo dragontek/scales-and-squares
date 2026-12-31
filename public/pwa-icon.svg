@@ -1,15 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#3c3a36"/>
-      <stop offset="100%" stop-color="#262421"/>
+    <linearGradient id="oak" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#35271c"/>
+      <stop offset="100%" stop-color="#1a130e"/>
     </linearGradient>
-    <linearGradient id="piece" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="100%" stop-color="#ddd9ce"/>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f3d484"/>
+      <stop offset="55%" stop-color="#c89b3c"/>
+      <stop offset="100%" stop-color="#8c6720"/>
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="#81b64c" stroke-opacity="0.55" stroke-width="10"/>
-  <path fill="url(#piece)" d="M168 388h176v32H168zm16-40h144c8 0 14 6 14 14v14H170v-14c0-8 6-14 14-14zm14-16c4-38 22-62 46-84-26 6-46 16-66 30-16 11-36-4-32-23l14-62c6-26 24-48 48-58l-8-34c-2-9 7-16 16-12l36 16c48 4 86 38 96 86 10 48 2 100-14 141H198zm32-160a14 14 0 1 0 0 28 14 14 0 0 0 0-28z"/>
+  <rect width="512" height="512" rx="108" fill="url(#oak)"/>
+  <rect x="22" y="22" width="468" height="468" rx="88" fill="none" stroke="url(#gold)" stroke-width="10" stroke-opacity="0.7"/>
+  <path d="M256 72 L404 124 V246 C404 342 336 408 256 442 C176 408 108 342 108 246 V124 Z" fill="#231a13" stroke="url(#gold)" stroke-width="12"/>
+  <clipPath id="shield-clip">
+    <path d="M256 84 L392 132 V244 C392 332 330 394 256 426 C182 394 120 332 120 244 V132 Z"/>
+  </clipPath>
+  <g clip-path="url(#shield-clip)" opacity="0.28">
+    <rect x="120" y="84" width="136" height="170" fill="#769656"/>
+    <rect x="256" y="254" width="136" height="176" fill="#769656"/>
+    <rect x="256" y="84" width="136" height="170" fill="#eeeed2"/>
+    <rect x="120" y="254" width="136" height="176" fill="#eeeed2"/>
+  </g>
+  <path fill="url(#gold)" d="M274 134 c-22 2-44 12-56 28 l-24-14 c-5-3-11 2-8 8 l14 26 c-14 16-24 36-26 60 l-28 22 c-7 6-3 18 6 18 h32 c10-12 24-20 40-22 c-16 18-24 40-22 66 h114 c14-26 22-56 20-88 c-2-36-18-66-42-84 l16-22 c4-6-2-14-9-11 l-27 13 z M238 198 a10 10 0 1 0 0 20 a10 10 0 0 0 0-20 z"/>
+  <rect x="188" y="336" width="136" height="22" rx="8" fill="url(#gold)"/>
 </svg>

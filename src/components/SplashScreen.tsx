@@ -35,19 +35,20 @@ export function SplashScreen({ isEngineReady, onFinish }: SplashScreenProps) {
       className={`splash-screen ${exiting ? 'splash-exiting' : ''}`}
       onClick={handleSkip}
       role="status"
-      aria-label="Loading Chess PWA"
+      aria-label="Loading Scale & Square"
     >
       <div className="splash-card">
         <img
           src={`${import.meta.env.BASE_URL}favicon.svg`}
           alt=""
-          width={80}
-          height={80}
+          width={88}
+          height={88}
           className="splash-logo"
         />
-        <h1 className="splash-title">Chess PWA</h1>
+        <h1 className="splash-title">Scale &amp; Square</h1>
+        <p className="splash-byline">by Dragontek Software</p>
         <p className="splash-subtitle">
-          Offline Stockfish · Local AI Coach · Kokoro Voice
+          Old English Pub Tabletop · Chess · Reversi · Connect Four · Checkers
         </p>
 
         <div className="splash-loader" aria-hidden="true">
@@ -55,7 +56,7 @@ export function SplashScreen({ isEngineReady, onFinish }: SplashScreenProps) {
         </div>
 
         <span className="splash-status">
-          {isEngineReady ? 'Stockfish Ready' : 'Warming up Stockfish WASM...'}
+          {isEngineReady ? 'Boards Ready' : 'Setting the tabletop...'}
         </span>
       </div>
     </div>

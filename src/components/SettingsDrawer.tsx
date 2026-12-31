@@ -295,7 +295,7 @@ export function SettingsDrawer({
                   className="btn btn-primary"
                   onClick={onPromptInstall}
                 >
-                  Install Chess PWA
+                  Install Scale &amp; Square
                 </button>
               )}
             </section>
