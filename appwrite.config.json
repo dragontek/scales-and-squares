@@ -116,15 +116,15 @@
     {
       "$id": "chess-api",
       "name": "Chess API",
-      "runtime": "node-22",
+      "runtime": "python-3.9",
       "execute": ["users"],
       "events": [],
       "schedule": "",
       "timeout": 15,
       "enabled": true,
       "logging": true,
-      "entrypoint": "src/main.js",
-      "commands": "npm install",
+      "entrypoint": "src/main.py",
+      "commands": "pip install -r requirements.txt",
       "scopes": [
         "databases.read",
         "databases.write",

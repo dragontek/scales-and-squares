@@ -3,9 +3,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
-const require = createRequire(
-  new URL('../functions/chess-api/package.json', import.meta.url),
-)
+const require = createRequire(import.meta.url)
 const { Client, Functions, TablesDB } = require('node-appwrite')
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))

@@ -35,8 +35,8 @@ jobs:
             exit 1
           fi
 
-      - name: Install function dependencies
-        run: npm install --prefix functions/chess-api
+      - name: Install node-appwrite for TablesDB sync
+        run: npm install --no-save node-appwrite
 
       - name: Push TablesDB schema (pure v2+ TablesDB API)
         env:
