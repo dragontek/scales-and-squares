@@ -33,6 +33,10 @@ jobs:
       - name: Build PWA for GitHub Pages
         env:
           VITE_BASE_PATH: /${{ github.event.repository.name }}/
+          VITE_APPWRITE_ENDPOINT: ${{ vars.VITE_APPWRITE_ENDPOINT }}
+          VITE_APPWRITE_PROJECT_ID: ${{ vars.VITE_APPWRITE_PROJECT_ID }}
+          VITE_APPWRITE_DATABASE_ID: ${{ vars.VITE_APPWRITE_DATABASE_ID }}
+          VITE_APPWRITE_FUNCTION_ID: ${{ vars.VITE_APPWRITE_FUNCTION_ID }}
         run: npm run build
 
       - name: Setup Pages

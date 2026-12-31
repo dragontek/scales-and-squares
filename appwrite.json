@@ -1,0 +1,111 @@
+{
+  "projectId": "",
+  "projectName": "Chess PWA",
+  "databases": [
+    {
+      "$id": "chess_db",
+      "name": "Chess Database",
+      "enabled": true
+    }
+  ],
+  "collections": [
+    {
+      "$id": "profiles",
+      "databaseId": "chess_db",
+      "name": "Profiles",
+      "enabled": true,
+      "documentSecurity": false,
+      "permissions": [
+        "read(\"users\")"
+      ],
+      "attributes": [
+        { "key": "displayName", "type": "string", "size": 32, "required": true },
+        { "key": "wins", "type": "integer", "required": true, "min": 0, "max": 1000000 },
+        { "key": "losses", "type": "integer", "required": true, "min": 0, "max": 1000000 },
+        { "key": "draws", "type": "integer", "required": true, "min": 0, "max": 1000000 },
+        { "key": "rating", "type": "integer", "required": true, "min": 100, "max": 4000 },
+        { "key": "gamesPlayed", "type": "integer", "required": true, "min": 0, "max": 1000000 }
+      ],
+      "indexes": [
+        { "key": "rating_desc", "type": "key", "attributes": ["rating", "wins"], "orders": ["DESC", "DESC"] },
+        { "key": "wins_desc", "type": "key", "attributes": ["wins"], "orders": ["DESC"] }
+      ]
+    },
+    {
+      "$id": "games",
+      "databaseId": "chess_db",
+      "name": "Games",
+      "enabled": true,
+      "documentSecurity": true,
+      "permissions": [
+        "read(\"users\")"
+      ],
+      "attributes": [
+        { "key": "roomCode", "type": "string", "size": 8, "required": false },
+        { "key": "status", "type": "string", "size": 16, "required": true },
+        { "key": "whiteId", "type": "string", "size": 64, "required": true },
+        { "key": "blackId", "type": "string", "size": 64, "required": false },
+        { "key": "whiteName", "type": "string", "size": 32, "required": true },
+        { "key": "blackName", "type": "string", "size": 32, "required": false },
+        { "key": "fen", "type": "string", "size": 120, "required": true },
+        { "key": "movesJson", "type": "string", "size": 8000, "required": true },
+        { "key": "turn", "type": "string", "size": 2, "required": true },
+        { "key": "winner", "type": "string", "size": 10, "required": true },
+        { "key": "endReason", "type": "string", "size": 32, "required": true },
+        { "key": "isRated", "type": "boolean", "required": true },
+        { "key": "lastMoveAt", "type": "datetime", "required": true }
+      ],
+      "indexes": [
+        { "key": "roomCode_unique", "type": "unique", "attributes": ["roomCode"], "orders": ["ASC"] },
+        { "key": "status_idx", "type": "key", "attributes": ["status"], "orders": ["ASC"] },
+        { "key": "whiteId_idx", "type": "key", "attributes": ["whiteId"], "orders": ["ASC"] },
+        { "key": "blackId_idx", "type": "key", "attributes": ["blackId"], "orders": ["ASC"] }
+      ]
+    },
+    {
+      "$id": "matchmaking_queue",
+      "databaseId": "chess_db",
+      "name": "Matchmaking Queue",
+      "enabled": true,
+      "documentSecurity": true,
+      "permissions": [
+        "read(\"users\")"
+      ],
+      "attributes": [
+        { "key": "userId", "type": "string", "size": 64, "required": true },
+        { "key": "displayName", "type": "string", "size": 32, "required": true },
+        { "key": "rating", "type": "integer", "required": true, "min": 100, "max": 4000 },
+        { "key": "winRate", "type": "double", "required": true, "min": 0, "max": 1 },
+        { "key": "status", "type": "string", "size": 16, "required": true },
+        { "key": "gameId", "type": "string", "size": 64, "required": false },
+        { "key": "queuedAt", "type": "datetime", "required": true }
+      ],
+      "indexes": [
+        { "key": "status_rating_idx", "type": "key", "attributes": ["status", "rating"], "orders": ["ASC", "ASC"] }
+      ]
+    }
+  ],
+  "functions": [
+    {
+      "$id": "chess-api",
+      "name": "Chess API",
+      "runtime": "node-22",
+      "execute": ["users"],
+      "events": [],
+      "schedule": "",
+      "timeout": 15,
+      "enabled": true,
+      "logging": true,
+      "entrypoint": "src/main.js",
+      "commands": "npm install",
+      "scopes": [
+        "databases.read",
+        "databases.write",
+        "collections.read",
+        "documents.read",
+        "documents.write"
+      ],
+      "path": "functions/chess-api"
+    }
+  ]
+}
