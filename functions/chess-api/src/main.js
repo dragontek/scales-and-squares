@@ -5,6 +5,15 @@ const DB_ID = process.env.APPWRITE_DATABASE_ID || 'chess_db'
 const PROFILES = 'profiles'
 const GAMES = 'games'
 const QUEUE = 'matchmaking_queue'
+const LEADERBOARD_STATS = 'leaderboard_stats'
+
+const ALLOWED_AI_CATEGORIES = new Set([
+  'beginner',
+  'casual',
+  'intermediate',
+  'advanced',
+  'master',
+])
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
@@ -69,6 +78,47 @@ async function getOrCreateProfile(tablesDB, userId, requestedName) {
   }
 }
 
+async function upsertCategoryStat(
+  tablesDB,
+  { userId, displayName, category, outcome, nextRating },
+) {
+  const rowId = `${userId}_${category}`.slice(0, 36)
+  let current = null
+  try {
+    current = await tablesDB.getRow({
+      databaseId: DB_ID,
+      tableId: LEADERBOARD_STATS,
+      rowId,
+    })
+  } catch {
+    current = null
+  }
+
+  const wins = (current?.wins ?? 0) + (outcome === 'win' ? 1 : 0)
+  const losses = (current?.losses ?? 0) + (outcome === 'loss' ? 1 : 0)
+  const draws = (current?.draws ?? 0) + (outcome === 'draw' ? 1 : 0)
+  const gamesPlayed = wins + losses + draws
+  const winRate = gamesPlayed > 0 ? Number((wins / gamesPlayed).toFixed(4)) : 0
+  const rating = nextRating ?? current?.rating ?? 1200
+
+  return await tablesDB.upsertRow({
+    databaseId: DB_ID,
+    tableId: LEADERBOARD_STATS,
+    rowId,
+    data: {
+      userId,
+      displayName: sanitizeName(displayName, current?.displayName || 'Player'),
+      category,
+      wins,
+      losses,
+      draws,
+      gamesPlayed,
+      winRate,
+      rating,
+    },
+  })
+}
+
 async function recordGameOutcome(tablesDB, game, winner) {
   if (!game.whiteId || !game.blackId) return
   if (winner !== 'white' && winner !== 'black' && winner !== 'draw') return
@@ -107,6 +157,22 @@ async function recordGameOutcome(tablesDB, game, winner) {
         gamesPlayed: blackProfile.gamesPlayed + 1,
         rating: nextBlackRating,
       },
+    }),
+    upsertCategoryStat(tablesDB, {
+      userId: game.whiteId,
+      displayName: whiteProfile.displayName,
+      category: 'pvp',
+      outcome:
+        winner === 'white' ? 'win' : winner === 'black' ? 'loss' : 'draw',
+      nextRating: nextWhiteRating,
+    }),
+    upsertCategoryStat(tablesDB, {
+      userId: game.blackId,
+      displayName: blackProfile.displayName,
+      category: 'pvp',
+      outcome:
+        winner === 'black' ? 'win' : winner === 'white' ? 'loss' : 'draw',
+      nextRating: nextBlackRating,
     }),
   ])
 }
@@ -501,6 +567,87 @@ export default async ({ req, res, error }) => {
 
       await recordGameOutcome(tablesDB, updated, winner)
       return res.json({ game: updated })
+    }
+
+    if (action === 'record-ai-result') {
+      const difficulty = String(body.difficulty ?? '').toLowerCase()
+      const outcome = String(body.outcome ?? '').toLowerCase()
+      if (!ALLOWED_AI_CATEGORIES.has(difficulty)) {
+        return res.json({ error: 'Invalid difficulty category.' }, 400)
+      }
+      if (outcome !== 'win' && outcome !== 'loss' && outcome !== 'draw') {
+        return res.json({ error: 'Invalid outcome.' }, 400)
+      }
+
+      const profile = await getOrCreateProfile(
+        tablesDB,
+        userId,
+        body.displayName,
+      )
+
+      const stat = await upsertCategoryStat(tablesDB, {
+        userId,
+        displayName: profile.displayName,
+        category: difficulty,
+        outcome,
+      })
+
+      return res.json({ stat })
+    }
+
+    if (action === 'online-coach') {
+      const prompt = String(body.prompt ?? '').trim()
+      if (!prompt) {
+        return res.json({ error: 'Prompt is required.' }, 400)
+      }
+
+      const coachApiUrl = process.env.COACH_API_URL
+      const coachApiKey = process.env.COACH_API_KEY
+      const coachModel = process.env.COACH_MODEL || 'gpt-4o-mini'
+
+      if (!coachApiUrl || !coachApiKey) {
+        return res.json(
+          {
+            error:
+              'Online AI Coach is not configured on the Appwrite function yet (set COACH_API_URL and COACH_API_KEY in Function Settings).',
+          },
+          503,
+        )
+      }
+
+      const response = await fetch(coachApiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${coachApiKey}`,
+        },
+        body: JSON.stringify({
+          model: coachModel,
+          messages: [
+            {
+              role: 'system',
+              content:
+                'You are a sharp, human-sounding chess coach. Use ONLY the Stockfish verdict and board facts given—never invent captures, checks, or squares. Vary your phrasing every move. Reply with 1 concise plain-text sentence (under 24 words, no quotes, no markdown).',
+            },
+            { role: 'user', content: prompt },
+          ],
+          temperature: 0.65,
+          max_tokens: 72,
+        }),
+      })
+
+      if (!response.ok) {
+        return res.json(
+          { error: `Online coach upstream error (${response.status}).` },
+          502,
+        )
+      }
+
+      const data = await response.json()
+      const text =
+        data?.choices?.[0]?.message?.content?.trim()?.replace(/^["']|["']$/g, '') ||
+        ''
+      return res.json({ comment: text })
     }
 
     return res.json({ error: `Unknown action: ${String(action)}` }, 400)

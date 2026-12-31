@@ -84,6 +84,31 @@
       "indexes": [
         { "key": "status_rating_idx", "type": "key", "columns": ["status", "rating"], "orders": ["ASC", "ASC"] }
       ]
+    },
+    {
+      "$id": "leaderboard_stats",
+      "databaseId": "chess_db",
+      "name": "Leaderboard Stats",
+      "enabled": true,
+      "rowSecurity": false,
+      "$permissions": [
+        "read(\"any\")"
+      ],
+      "columns": [
+        { "key": "userId", "type": "varchar", "size": 64, "required": true },
+        { "key": "displayName", "type": "varchar", "size": 32, "required": true },
+        { "key": "category", "type": "varchar", "size": 24, "required": true },
+        { "key": "wins", "type": "integer", "required": true, "min": 0, "max": 1000000 },
+        { "key": "losses", "type": "integer", "required": true, "min": 0, "max": 1000000 },
+        { "key": "draws", "type": "integer", "required": true, "min": 0, "max": 1000000 },
+        { "key": "gamesPlayed", "type": "integer", "required": true, "min": 0, "max": 1000000 },
+        { "key": "winRate", "type": "double", "required": true, "min": 0, "max": 1 },
+        { "key": "rating", "type": "integer", "required": true, "min": 100, "max": 4000 }
+      ],
+      "indexes": [
+        { "key": "category_wins_idx", "type": "key", "columns": ["category", "wins", "winRate"], "orders": ["ASC", "DESC", "DESC"] },
+        { "key": "category_rating_idx", "type": "key", "columns": ["category", "rating", "wins"], "orders": ["ASC", "DESC", "DESC"] }
+      ]
     }
   ],
   "functions": [
