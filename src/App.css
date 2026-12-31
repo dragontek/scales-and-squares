@@ -1236,3 +1236,117 @@
   flex-direction: column;
   gap: 0.5rem;
 }
+
+/* ==========================================================================
+   Share Room Modal (QR Code + Native Share) & Spectator Panel
+   ========================================================================== */
+.share-modal {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  max-inline-size: min(400px, calc(100dvw - 24px));
+  inline-size: 100%;
+  overscroll-behavior: contain;
+}
+
+.share-modal::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.share-modal-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+}
+
+.share-modal-body {
+  padding: 1rem 1.1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.85rem;
+  text-align: center;
+}
+
+.share-modal-body .room-code-input {
+  inline-size: 100%;
+  font-size: 0.78rem;
+}
+
+.qr-frame {
+  padding: 0.65rem;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.qr-frame img {
+  display: block;
+  border-radius: 4px;
+}
+
+.share-code-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+}
+
+.share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  inline-size: 100%;
+}
+
+.share-actions .btn {
+  flex: 1 1 auto;
+}
+
+.room-players-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.room-player-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.player-swatch {
+  inline-size: 12px;
+  block-size: 12px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  flex-shrink: 0;
+}
+
+.swatch-white {
+  background: #f5f5f4;
+}
+
+.swatch-black {
+  background: #1c1b19;
+}
+
+.spectators-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.spectator-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}

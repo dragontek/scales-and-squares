@@ -14,6 +14,7 @@ import { useMultiplayerGame } from './hooks/useMultiplayerGame'
 import { classicPieces } from './components/ClassicPieces'
 import { SplashScreen } from './components/SplashScreen'
 import { StartScreen } from './components/StartScreen'
+import { ShareRoomModal } from './components/ShareRoomModal'
 import {
   type DifficultyPreset,
   SettingsDrawer,
@@ -260,8 +261,8 @@ function App() {
   const [screen, setScreen] = useState<'start' | 'game'>('start')
   const [gameMode, setGameMode] = useState<'ai' | 'pvp'>('ai')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
   const [showNotation, setShowNotation] = useState(true)
-  const [copiedInvite, setCopiedInvite] = useState(false)
 
   const [snapshot, setSnapshot] = useState<GameSnapshot>(INITIAL_SNAPSHOT)
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null)
@@ -352,6 +353,8 @@ function App() {
   const {
     activeGame: onlineGame,
     myColor,
+    myRole,
+    spectators,
     isSearchingMatch,
     isBusy: isMultiplayerBusy,
     error: mpError,
@@ -361,6 +364,7 @@ function App() {
     cancelQuickMatch,
     submitOnlineMove,
     resignOnlineGame,
+    challengeWinner,
     leaveOnlineGame,
   } = useMultiplayerGame(userId, handleMatchFound)
 
@@ -777,17 +781,12 @@ function App() {
     }
   }, [clearSelection, ensureSignedIn, startQuickMatch])
 
-  const handleCopyInvite = useCallback(async () => {
-    if (!onlineGame?.roomCode) return
-    const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${onlineGame.roomCode}`
-    try {
-      await navigator.clipboard.writeText(inviteUrl)
-      setCopiedInvite(true)
-      window.setTimeout(() => setCopiedInvite(false), 2000)
-    } catch {
-      // Fallback: copy failed silently
-    }
-  }, [onlineGame])
+  const handleChallengeWinner = useCallback(async () => {
+    const auth = await ensureSignedIn()
+    if (!auth) return
+    clearSelection()
+    await challengeWinner(auth.profile.displayName)
+  }, [challengeWinner, clearSelection, ensureSignedIn])
 
   const handleSplashFinish = useCallback(() => {
     setShowSplash(false)
@@ -956,6 +955,12 @@ function App() {
         onStopSpeaking={stopSpeaking}
       />
 
+      <ShareRoomModal
+        open={shareOpen}
+        roomCode={onlineGame?.roomCode ?? null}
+        onClose={() => setShareOpen(false)}
+      />
+
       {screen === 'start' ? (
         <StartScreen
           hasActiveGame={hasActiveGame}
@@ -1030,9 +1035,24 @@ function App() {
 
             <div className="header-badges" aria-label="Game controls and status">
               {gameMode === 'pvp' ? (
-                <span className="pill pill-ok">
-                  {onlineGame?.isRated ? 'Rated PvP' : 'Room PvP'}
-                </span>
+                <>
+                  <span className="pill pill-ok">
+                    {myRole === 'spectator'
+                      ? 'Spectating'
+                      : onlineGame?.isRated
+                        ? 'Rated PvP'
+                        : 'Room PvP'}
+                  </span>
+                  {onlineGame?.roomCode && (
+                    <button
+                      type="button"
+                      className="btn btn-accent btn-sm"
+                      onClick={() => setShareOpen(true)}
+                    >
+                      Share Room
+                    </button>
+                  )}
+                </>
               ) : (
                 <span
                   className={`pill ${isEngineReady ? 'pill-ok' : 'pill-warn'}`}
@@ -1093,9 +1113,9 @@ function App() {
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      onClick={() => void handleCopyInvite()}
+                      onClick={() => setShareOpen(true)}
                     >
-                      {copiedInvite ? 'Copied!' : 'Copy Invite Link'}
+                      QR / Share Room
                     </button>
                   </div>
                 )}
@@ -1114,8 +1134,47 @@ function App() {
                 {gameMode === 'pvp' ? (
                   <>
                     <div className="action-buttons">
-                      {onlineGame?.status === 'active' ||
-                      onlineGame?.status === 'waiting' ? (
+                      {onlineGame?.status === 'completed' ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={() => void handleChallengeWinner()}
+                            disabled={isMultiplayerBusy}
+                          >
+                            {myRole === 'spectator'
+                              ? '⚔ Challenge the Winner'
+                              : (onlineGame.winner === 'white' &&
+                                    myColor === 'w') ||
+                                  (onlineGame.winner === 'black' &&
+                                    myColor === 'b')
+                                ? 'Rematch'
+                                : '⚔ Challenge Winner'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={() => {
+                              leaveOnlineGame()
+                              setScreen('start')
+                            }}
+                          >
+                            Leave Room
+                          </button>
+                        </>
+                      ) : myRole === 'spectator' ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => {
+                            leaveOnlineGame()
+                            setScreen('start')
+                          }}
+                        >
+                          Leave Room
+                        </button>
+                      ) : onlineGame?.status === 'active' ||
+                        onlineGame?.status === 'waiting' ? (
                         <button
                           type="button"
                           className="btn btn-secondary"
@@ -1140,7 +1199,9 @@ function App() {
                       )}
                     </div>
                     <span className="panel-meta">
-                      Playing as {myColor === 'b' ? 'Black' : 'White'}
+                      {myRole === 'spectator'
+                        ? 'Spectating live'
+                        : `Playing as ${myColor === 'b' ? 'Black' : 'White'}`}
                     </span>
                   </>
                 ) : (
@@ -1258,14 +1319,57 @@ function App() {
                   </div>
                 </section>
               ) : (
-                <section className="panel" aria-label="Online match info">
+                <section className="panel" aria-label="Online room and spectators">
                   <div className="panel-header">
-                    <h2>Online Match</h2>
-                    <span className="panel-meta">Fair Play Mode</span>
+                    <div>
+                      <h2>
+                        {onlineGame?.roomCode
+                          ? `Room ${onlineGame.roomCode}`
+                          : 'Online Match'}
+                      </h2>
+                      <p className="panel-meta">
+                        Fair Play Mode · {spectators.length} spectator
+                        {spectators.length === 1 ? '' : 's'}
+                      </p>
+                    </div>
+                    {onlineGame?.roomCode && (
+                      <button
+                        type="button"
+                        className="btn btn-accent btn-sm"
+                        onClick={() => setShareOpen(true)}
+                      >
+                        QR / Share
+                      </button>
+                    )}
                   </div>
+
+                  <div className="room-players-list">
+                    <div className="room-player-row">
+                      <span className="player-swatch swatch-white" />
+                      <span>{onlineGame?.whiteName ?? 'White'}</span>
+                    </div>
+                    <div className="room-player-row">
+                      <span className="player-swatch swatch-black" />
+                      <span>{onlineGame?.blackName ?? 'Waiting...'}</span>
+                    </div>
+                  </div>
+
+                  {spectators.length > 0 && (
+                    <div className="spectators-block">
+                      <span className="panel-meta">Spectators</span>
+                      <div className="spectator-chips">
+                        {spectators.map((spec) => (
+                          <span key={spec.id} className="pill pill-muted">
+                            {spec.name}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <p className="coach-hint">
-                    Live Stockfish eval and AI Coach are disabled during online
-                    PvP matches. Moves are validated server-side via Appwrite.
+                    Anyone with the room code or QR can watch live and tap{' '}
+                    <strong>Challenge the Winner</strong> when the match ends.
                   </p>
                 </section>
               )}
