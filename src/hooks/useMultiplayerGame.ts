@@ -11,6 +11,27 @@ import {
   tablesDB,
 } from '../lib/appwrite'
 
+export interface SpectatorInfo {
+  id: string
+  name: string
+}
+
+function parseSpectators(raw?: string): SpectatorInfo[] {
+  try {
+    const parsed = JSON.parse(raw || '[]') as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (item): item is SpectatorInfo =>
+        typeof item === 'object' &&
+        item !== null &&
+        typeof (item as SpectatorInfo).id === 'string' &&
+        typeof (item as SpectatorInfo).name === 'string',
+    )
+  } catch {
+    return []
+  }
+}
+
 export function useMultiplayerGame(
   userId: string | null,
   onMatchFound?: (game: OnlineGameRow) => void,
@@ -244,6 +265,33 @@ export function useMultiplayerGame(
     }
   }, [activeGame])
 
+  const challengeWinner = useCallback(
+    async (displayName?: string): Promise<OnlineGameRow | null> => {
+      if (!activeGame) return null
+      setIsBusy(true)
+      setError(null)
+      try {
+        const { game } = await callChessApi<{ game: OnlineGameRow }>({
+          action: 'challenge-winner',
+          gameId: activeGame.$id,
+          displayName,
+        })
+        setActiveGame(game)
+        return game
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Could not start challenge match.',
+        )
+        return null
+      } finally {
+        setIsBusy(false)
+      }
+    },
+    [activeGame],
+  )
+
   const leaveOnlineGame = useCallback(() => {
     setActiveGame(null)
     setError(null)
@@ -258,9 +306,21 @@ export function useMultiplayerGame(
           : null
       : null
 
+  const myRole: 'white' | 'black' | 'spectator' | null = !activeGame
+    ? null
+    : myColor === 'w'
+      ? 'white'
+      : myColor === 'b'
+        ? 'black'
+        : 'spectator'
+
+  const spectators = parseSpectators(activeGame?.spectatorsJson)
+
   return {
     activeGame,
     myColor,
+    myRole,
+    spectators,
     isSearchingMatch,
     isBusy,
     error,
@@ -270,6 +330,7 @@ export function useMultiplayerGame(
     cancelQuickMatch,
     submitOnlineMove,
     resignOnlineGame,
+    challengeWinner,
     leaveOnlineGame,
   }
 }

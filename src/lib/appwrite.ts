@@ -83,6 +83,7 @@ export interface OnlineGameRow extends Models.Row {
   blackName: string | null
   fen: string
   movesJson: string
+  spectatorsJson?: string
   turn: 'w' | 'b'
   winner: 'white' | 'black' | 'draw' | 'none'
   endReason: string
