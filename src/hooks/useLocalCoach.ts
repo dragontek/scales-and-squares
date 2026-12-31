@@ -1,22 +1,85 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { InitProgressReport, MLCEngineInterface } from '@mlc-ai/web-llm'
+import type { MoveAnalysis, MoveQuality } from '../utils/chessAnalysis'
 
-export const COACH_MODEL_ID = 'Llama-3.2-1B-Instruct-q4f16_1-MLC'
+export interface CoachModelOption {
+  id: string
+  label: string
+}
+
+export const COACH_MODELS: CoachModelOption[] = [
+  {
+    id: 'Llama-3.2-1B-Instruct-q4f16_1-MLC',
+    label: 'Llama 3.2 1B (~0.9 GB, Fast)',
+  },
+  {
+    id: 'Llama-3.2-3B-Instruct-q4f16_1-MLC',
+    label: 'Llama 3.2 3B (~2.0 GB, Smarter)',
+  },
+  {
+    id: 'Qwen2.5-3B-Instruct-q4f16_1-MLC',
+    label: 'Qwen 2.5 3B (~1.9 GB, Analytical)',
+  },
+]
 
 export type CoachStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 export interface CoachComment {
   id: string
   moveSan: string
-  actor: 'White' | 'Black'
+  quality: MoveQuality
+  evalLabel: string
+  bestMoveSan: string | null
   text: string
+  source: 'llm' | 'stockfish'
+}
+
+function buildGroundedPrompt(
+  analysis: MoveAnalysis,
+  recentComments: string[],
+): string {
+  const lines = [
+    `Move played by White: ${analysis.moveSan}`,
+    `Facts: ${analysis.moveFacts.join('; ')}`,
+    `Game phase: ${analysis.phase} | ${analysis.materialSummary}`,
+    `Recent moves: ${analysis.recentMoves.join(' ')}`,
+    `Stockfish verdict: ${analysis.quality.toUpperCase()} (eval now ${analysis.evalLabel}${
+      analysis.deltaPawns !== null
+        ? `, change ${analysis.deltaPawns >= 0 ? '+' : ''}${analysis.deltaPawns.toFixed(1)} pawns`
+        : ''
+    })`,
+  ]
+
+  if (analysis.bestMoveSan) {
+    lines.push(`Stockfish preferred instead: ${analysis.bestMoveSan}`)
+  }
+  if (
+    analysis.refutationSan &&
+    (analysis.quality === 'inaccuracy' ||
+      analysis.quality === 'mistake' ||
+      analysis.quality === 'blunder')
+  ) {
+    lines.push(`Black's strongest reply to watch for: ${analysis.refutationSan}`)
+  }
+  if (recentComments.length > 0) {
+    lines.push(
+      `Do NOT repeat sentence starters or phrasing from your recent comments: ${recentComments.map((c) => `"${c}"`).join(' | ')}`,
+    )
+  }
+
+  lines.push(
+    'Give 1 natural, specific coaching sentence (under 24 words) grounded strictly in the facts above.',
+  )
+  return lines.join('\n')
 }
 
 export function useLocalCoach() {
   const engineRef = useRef<MLCEngineInterface | null>(null)
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)
+  const recentTextsRef = useRef<string[]>([])
 
+  const [modelId, setModelId] = useState<string>(COACH_MODELS[0].id)
   const [status, setStatus] = useState<CoachStatus>('idle')
   const [progress, setProgress] = useState(0)
   const [progressText, setProgressText] = useState('')
@@ -48,52 +111,61 @@ export function useLocalCoach() {
     }
   }, [cleanup])
 
-  const loadCoach = useCallback(async () => {
-    if (status === 'loading' || status === 'ready') return
+  const loadCoach = useCallback(
+    async (targetModelId?: string) => {
+      if (status === 'loading') return
 
-    if (!supportsWebGPU) {
-      setStatus('error')
-      setError(
-        'WebGPU is not available in this browser. Try Chrome, Edge, or Safari with WebGPU enabled.',
-      )
-      return
-    }
+      const modelToLoad = targetModelId ?? modelId
 
-    setStatus('loading')
-    setError(null)
-    setProgress(0)
-    setProgressText('Starting WebLLM worker...')
+      if (!supportsWebGPU) {
+        setStatus('error')
+        setError(
+          'WebGPU is not available in this browser. Try Chrome, Edge, or Safari with WebGPU enabled.',
+        )
+        return
+      }
 
-    try {
-      const { CreateWebWorkerMLCEngine } = await import('@mlc-ai/web-llm')
+      if (engineRef.current) {
+        await cleanup()
+      }
 
-      const worker = new Worker(
-        new URL('../workers/coach.worker.ts', import.meta.url),
-        { type: 'module' },
-      )
-      workerRef.current = worker
+      setStatus('loading')
+      setError(null)
+      setProgress(0)
+      setProgressText('Starting WebLLM worker...')
 
-      const engine = await CreateWebWorkerMLCEngine(worker, COACH_MODEL_ID, {
-        initProgressCallback: (report: InitProgressReport) => {
-          setProgress(report.progress)
-          setProgressText(report.text)
-        },
-      })
+      try {
+        const { CreateWebWorkerMLCEngine } = await import('@mlc-ai/web-llm')
 
-      engineRef.current = engine
-      setStatus('ready')
-      setProgress(1)
-      setProgressText('Local AI Coach ready (cached for offline use).')
-    } catch (err) {
-      await cleanup()
-      setStatus('error')
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to load local AI Coach model.',
-      )
-    }
-  }, [cleanup, status, supportsWebGPU])
+        const worker = new Worker(
+          new URL('../workers/coach.worker.ts', import.meta.url),
+          { type: 'module' },
+        )
+        workerRef.current = worker
+
+        const engine = await CreateWebWorkerMLCEngine(worker, modelToLoad, {
+          initProgressCallback: (report: InitProgressReport) => {
+            setProgress(report.progress)
+            setProgressText(report.text)
+          },
+        })
+
+        engineRef.current = engine
+        setStatus('ready')
+        setProgress(1)
+        setProgressText('Local AI Coach ready (cached for offline use).')
+      } catch (err) {
+        await cleanup()
+        setStatus('error')
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Failed to load local AI Coach model.',
+        )
+      }
+    },
+    [cleanup, modelId, status, supportsWebGPU],
+  )
 
   const unloadCoach = useCallback(async () => {
     await cleanup()
@@ -106,56 +178,82 @@ export function useLocalCoach() {
 
   const clearComments = useCallback(() => {
     requestIdRef.current += 1
+    recentTextsRef.current = []
     setIsCommenting(false)
     setComments([])
   }, [])
 
   const commentOnMove = useCallback(
-    async (
-      moveSan: string,
-      fen: string,
-      actor: 'White' | 'Black' = 'White',
-    ): Promise<string | null> => {
-      const engine = engineRef.current
-      if (!engine || status !== 'ready') return null
-
+    async (analysis: MoveAnalysis): Promise<string | null> => {
       const currentRequestId = ++requestIdRef.current
+      const entryId = `${Date.now()}-${currentRequestId}`
+      const engine = engineRef.current
+
+      // Always record Stockfish's grounded verdict right away if LLM isn't loaded
+      if (!engine || status !== 'ready') {
+        setComments((prev) => [
+          {
+            id: entryId,
+            moveSan: analysis.moveSan,
+            quality: analysis.quality,
+            evalLabel: analysis.evalLabel,
+            bestMoveSan: analysis.bestMoveSan,
+            text: analysis.fallbackSummary,
+            source: 'stockfish',
+          },
+          ...prev.slice(0, 19),
+        ])
+        return analysis.fallbackSummary
+      }
+
       setIsCommenting(true)
 
       try {
+        const userPrompt = buildGroundedPrompt(
+          analysis,
+          recentTextsRef.current.slice(0, 3),
+        )
+
         const reply = await engine.chat.completions.create({
           messages: [
             {
               role: 'system',
               content:
-                'You are a concise, encouraging chess coach. Reply with exactly one short sentence (under 24 words) explaining the strategic or tactical idea behind the move. No markdown, no bullet points, no preamble.',
+                'You are a sharp, human-sounding chess coach. Use ONLY the Stockfish verdict and board facts given—never invent captures, checks, or squares. Vary your phrasing every move. Reply with 1 concise plain-text sentence (no quotes, no markdown, no preamble).',
             },
             {
               role: 'user',
-              content: `${actor} just played ${moveSan}. Resulting FEN: ${fen}. Give a 1-sentence coaching comment.`,
+              content: userPrompt,
             },
           ],
-          temperature: 0.4,
-          max_tokens: 64,
+          temperature: 0.65,
+          presence_penalty: 0.65,
+          frequency_penalty: 0.4,
+          max_tokens: 72,
         })
 
         if (currentRequestId !== requestIdRef.current) {
           return null
         }
 
-        const text = reply.choices[0]?.message?.content?.trim() ?? ''
-        if (text) {
-          setComments((prev) => [
-            {
-              id: `${Date.now()}-${currentRequestId}`,
-              moveSan,
-              actor,
-              text,
-            },
-            ...prev.slice(0, 19),
-          ])
-        }
-        return text || null
+        const raw = reply.choices[0]?.message?.content?.trim() ?? ''
+        const text = raw.replace(/^["']|["']$/g, '').trim() || analysis.fallbackSummary
+
+        recentTextsRef.current = [text, ...recentTextsRef.current.slice(0, 4)]
+
+        setComments((prev) => [
+          {
+            id: entryId,
+            moveSan: analysis.moveSan,
+            quality: analysis.quality,
+            evalLabel: analysis.evalLabel,
+            bestMoveSan: analysis.bestMoveSan,
+            text,
+            source: raw ? 'llm' : 'stockfish',
+          },
+          ...prev.slice(0, 19),
+        ])
+        return text
       } catch (err) {
         if (currentRequestId === requestIdRef.current) {
           setError(
@@ -173,6 +271,8 @@ export function useLocalCoach() {
   )
 
   return {
+    modelId,
+    setModelId,
     status,
     progress,
     progressText,
