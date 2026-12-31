@@ -7,6 +7,7 @@ import {
 import {
   KOKORO_VOICES,
   type KokoroVoiceId,
+  type TTSEngine,
   type TTSStatus,
 } from '../hooks/useKokoroTTS'
 
@@ -41,6 +42,9 @@ interface SettingsDrawerProps {
   supportsWebGPU: boolean
   onLoadCoach: () => void
   onUnloadCoach: () => void
+  ttsEngine: TTSEngine
+  onTtsEngineChange: (engine: TTSEngine) => void
+  kokoroDtype: 'q4' | 'q8'
   ttsStatus: TTSStatus
   ttsProgress: number
   ttsProgressText: string
@@ -82,6 +86,9 @@ export function SettingsDrawer({
   supportsWebGPU,
   onLoadCoach,
   onUnloadCoach,
+  ttsEngine,
+  onTtsEngineChange,
+  kokoroDtype,
   ttsStatus,
   ttsProgress,
   ttsProgressText,
@@ -396,40 +403,64 @@ export function SettingsDrawer({
             <section className="drawer-section">
               <div className="drawer-section-header">
                 <div>
-                  <h3>Coach Voice (Kokoro TTS)</h3>
-                  <p className="panel-meta">On-device WASM (~86 MB, q8)</p>
+                  <h3>Coach Voice</h3>
+                  <p className="panel-meta">
+                    {ttsEngine === 'kokoro'
+                      ? `Kokoro Neural UK (${kokoroDtype === 'q4' ? '~45 MB' : '~86 MB'})`
+                      : 'Instant UK System Voice (0 MB)'}
+                  </p>
                 </div>
 
-                {ttsStatus === 'ready' ? (
-                  <div className="tts-actions">
-                    {isSpeaking && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={onStopSpeaking}
-                      >
-                        Stop
-                      </button>
-                    )}
+                {isSpeaking && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={onStopSpeaking}
+                  >
+                    Stop
+                  </button>
+                )}
+              </div>
+
+              <label className="drawer-field">
+                <span>Voice Engine</span>
+                <select
+                  value={ttsEngine}
+                  onChange={(e) =>
+                    onTtsEngineChange(e.target.value as TTSEngine)
+                  }
+                >
+                  <option value="system">Instant UK System Voice (0 MB)</option>
+                  <option value="kokoro">
+                    Kokoro Neural UK ({kokoroDtype === 'q4' ? '~45 MB q4' : '~86 MB q8'})
+                  </option>
+                </select>
+              </label>
+
+              {ttsEngine === 'kokoro' && (
+                <div className="tts-actions">
+                  {ttsStatus === 'ready' ? (
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
                       onClick={onUnloadTTS}
                     >
-                      Unload
+                      Unload Kokoro
                     </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={onLoadTTS}
-                    disabled={ttsStatus === 'loading'}
-                  >
-                    {ttsStatus === 'loading' ? 'Loading...' : 'Load Voice'}
-                  </button>
-                )}
-              </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={onLoadTTS}
+                      disabled={ttsStatus === 'loading'}
+                    >
+                      {ttsStatus === 'loading'
+                        ? 'Loading Kokoro...'
+                        : 'Download Kokoro Voice'}
+                    </button>
+                  )}
+                </div>
+              )}
 
               {ttsStatus === 'loading' && (
                 <div className="coach-progress" aria-live="polite">
@@ -447,34 +478,32 @@ export function SettingsDrawer({
                 </div>
               )}
 
-              {ttsStatus === 'ready' && (
-                <>
-                  <label className="drawer-field">
-                    <span>Voice</span>
-                    <select
-                      value={ttsVoice}
-                      onChange={(e) =>
-                        onTtsVoiceChange(e.target.value as KokoroVoiceId)
-                      }
-                    >
-                      {KOKORO_VOICES.map((option) => (
-                        <option key={option.id} value={option.id}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="drawer-toggle">
-                    <span>Auto-speak coach comments</span>
-                    <input
-                      type="checkbox"
-                      checked={autoSpeak}
-                      onChange={(e) => onAutoSpeakChange(e.target.checked)}
-                    />
-                  </label>
-                </>
+              {ttsEngine === 'kokoro' && ttsStatus === 'ready' && (
+                <label className="drawer-field">
+                  <span>Kokoro Voice</span>
+                  <select
+                    value={ttsVoice}
+                    onChange={(e) =>
+                      onTtsVoiceChange(e.target.value as KokoroVoiceId)
+                    }
+                  >
+                    {KOKORO_VOICES.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               )}
+
+              <label className="drawer-toggle">
+                <span>Auto-speak coach comments</span>
+                <input
+                  type="checkbox"
+                  checked={autoSpeak}
+                  onChange={(e) => onAutoSpeakChange(e.target.checked)}
+                />
+              </label>
             </section>
           </div>
         </aside>

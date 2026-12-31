@@ -15,12 +15,13 @@ interface HowToPlayModalProps {
   gameId: HubGameId
   onSelectGame: (game: HubGameId) => void
   onClose: () => void
+  ttsEngine: 'system' | 'kokoro'
   ttsStatus: TTSStatus
   ttsProgress: number
   ttsProgressText: string
   ttsError: string | null
   isSpeaking: boolean
-  onLoadTTS: () => void
+  isSynthesizing: boolean
   onSpeak: (text: string) => void
   onStopSpeaking: () => void
 }
@@ -30,17 +31,17 @@ export function HowToPlayModal({
   gameId,
   onSelectGame,
   onClose,
+  ttsEngine,
   ttsStatus,
   ttsProgress,
   ttsProgressText,
   ttsError,
   isSpeaking,
-  onLoadTTS,
+  isSynthesizing,
   onSpeak,
   onStopSpeaking,
 }: HowToPlayModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
-  const pendingReadRef = useRef(false)
 
   const tutorial = GAME_TUTORIALS[gameId]
 
@@ -51,21 +52,11 @@ export function HowToPlayModal({
     if (open) {
       if (!dialog.open) dialog.showModal()
     } else if (dialog.open) {
-      pendingReadRef.current = false
       dialog.close()
     }
   }, [open])
 
-  // Auto-speak if user clicked "Read Aloud" while Kokoro was loading
-  useEffect(() => {
-    if (open && pendingReadRef.current && ttsStatus === 'ready') {
-      pendingReadRef.current = false
-      onSpeak(tutorial.narration)
-    }
-  }, [onSpeak, open, ttsStatus, tutorial.narration])
-
   const handleClose = () => {
-    pendingReadRef.current = false
     if (isSpeaking) onStopSpeaking()
     onClose()
   }
@@ -75,14 +66,7 @@ export function HowToPlayModal({
       onStopSpeaking()
       return
     }
-    if (ttsStatus === 'ready') {
-      onSpeak(tutorial.narration)
-      return
-    }
-    pendingReadRef.current = true
-    if (ttsStatus === 'idle' || ttsStatus === 'error') {
-      onLoadTTS()
-    }
+    onSpeak(tutorial.narration)
   }
 
   return (
@@ -140,15 +124,14 @@ export function HowToPlayModal({
               type="button"
               className={`btn btn-sm ${isSpeaking ? 'btn-secondary' : 'btn-primary'}`}
               onClick={handleReadAloud}
-              disabled={ttsStatus === 'loading'}
             >
-              {isSpeaking
-                ? '⏹ Stop'
-                : ttsStatus === 'loading'
-                  ? 'Loading Voice...'
-                  : ttsStatus === 'ready'
-                    ? '🔊 Read Aloud'
-                    : '🔊 Read with Kokoro'}
+              {isSynthesizing
+                ? 'Synthesizing...'
+                : isSpeaking
+                  ? '⏹ Stop'
+                  : ttsEngine === 'kokoro' && ttsStatus === 'ready'
+                    ? '🔊 Read (Kokoro UK)'
+                    : '🔊 Read Aloud (UK)'}
             </button>
           </div>
 

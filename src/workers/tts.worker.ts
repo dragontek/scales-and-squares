@@ -5,7 +5,7 @@ const MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX'
 type KokoroVoice = NonNullable<GenerateOptions['voice']>
 
 type IncomingMessage =
-  | { type: 'load' }
+  | { type: 'load'; dtype?: 'q4' | 'q8' }
   | { type: 'speak'; id: number; text: string; voice: KokoroVoice }
 
 let tts: KokoroTTS | null = null
@@ -19,19 +19,22 @@ self.onmessage = async (event: MessageEvent<IncomingMessage>) => {
       return
     }
 
+    const dtype = msg.dtype ?? 'q8'
+
     try {
       self.postMessage({
         type: 'progress',
         progress: 0,
-        text: 'Loading Kokoro-82M (q8 WASM)...',
+        text: `Loading Kokoro-82M (${dtype} WASM)...`,
       })
 
       tts = await KokoroTTS.from_pretrained(MODEL_ID, {
-        dtype: 'q8',
+        dtype,
         device: 'wasm',
         progress_callback: (info) => {
           if (info.status === 'progress') {
-            const pct = typeof info.progress === 'number' ? info.progress / 100 : 0
+            const pct =
+              typeof info.progress === 'number' ? info.progress / 100 : 0
             self.postMessage({
               type: 'progress',
               progress: Math.max(0, Math.min(1, pct)),

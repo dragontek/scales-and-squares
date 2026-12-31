@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 export type TTSStatus = 'idle' | 'loading' | 'ready' | 'error'
+export type TTSEngine = 'system' | 'kokoro'
 
 export type KokoroVoiceId =
   | 'bm_george'
@@ -47,6 +48,29 @@ function createAudioContext(): AudioContext | null {
   return Ctx ? new Ctx() : null
 }
 
+function isMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+}
+
+function pickBritishSystemVoice(): SpeechSynthesisVoice | null {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return null
+  }
+  const voices = window.speechSynthesis.getVoices()
+  if (!voices.length) return null
+
+  const ukVoices = voices.filter((v) =>
+    v.lang.toLowerCase().replace('_', '-').startsWith('en-gb'),
+  )
+  const preferredNames = ['daniel', 'arthur', 'martha', 'serena', 'google uk']
+  for (const hint of preferredNames) {
+    const match = ukVoices.find((v) => v.name.toLowerCase().includes(hint))
+    if (match) return match
+  }
+  return ukVoices[0] ?? voices.find((v) => v.lang.startsWith('en')) ?? null
+}
+
 export function useKokoroTTS() {
   const workerRef = useRef<Worker | null>(null)
   const audioCtxRef = useRef<AudioContext | null>(null)
@@ -55,13 +79,25 @@ export function useKokoroTTS() {
   const fallbackUrlRef = useRef<string | null>(null)
   const requestIdRef = useRef(0)
 
+  const [engine, setEngine] = useState<TTSEngine>('system')
   const [status, setStatus] = useState<TTSStatus>('idle')
   const [progress, setProgress] = useState(0)
   const [progressText, setProgressText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [isSpeaking, setIsSpeaking] = useState(false)
+  const [isSynthesizing, setIsSynthesizing] = useState(false)
   const [voice, setVoice] = useState<KokoroVoiceId>('bm_george')
-  const [autoSpeak, setAutoSpeak] = useState(true)
+  const [autoSpeak, setAutoSpeak] = useState(false)
+
+  const supportsSystemSpeech =
+    typeof window !== 'undefined' && 'speechSynthesis' in window
+  const kokoroDtype: 'q4' | 'q8' = isMobileDevice() ? 'q4' : 'q8'
+
+  // Prime system voice list on browsers that populate getVoices() asynchronously
+  useEffect(() => {
+    if (!supportsSystemSpeech) return
+    window.speechSynthesis.getVoices()
+  }, [supportsSystemSpeech])
 
   // Must be called synchronously inside a user tap/click so iOS Safari & Android PWAs
   // unlock audio playback for subsequent async Kokoro synthesis.
@@ -88,6 +124,9 @@ export function useKokoroTTS() {
   }, [])
 
   const stopAudioPlayback = useCallback(() => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel()
+    }
     if (sourceNodeRef.current) {
       try {
         sourceNodeRef.current.onended = null
@@ -107,6 +146,7 @@ export function useKokoroTTS() {
       URL.revokeObjectURL(fallbackUrlRef.current)
       fallbackUrlRef.current = null
     }
+    setIsSynthesizing(false)
     setIsSpeaking(false)
   }, [])
 
@@ -116,7 +156,6 @@ export function useKokoroTTS() {
       stopAudioPlayback()
       setIsSpeaking(true)
 
-      // Prefer unlocked Web Audio API (works reliably after async synthesis on iOS/Android PWAs)
       const ctx = audioCtxRef.current
       if (ctx && ctx.state !== 'closed') {
         try {
@@ -192,10 +231,11 @@ export function useKokoroTTS() {
     unlockAudio()
     if (status === 'loading' || status === 'ready') return
 
+    setEngine('kokoro')
     setStatus('loading')
     setError(null)
     setProgress(0)
-    setProgressText('Starting Kokoro TTS worker...')
+    setProgressText(`Starting Kokoro TTS (${kokoroDtype})...`)
 
     const worker = new Worker(
       new URL('../workers/tts.worker.ts', import.meta.url),
@@ -214,12 +254,15 @@ export function useKokoroTTS() {
 
       if (msg.type === 'ready') {
         setStatus('ready')
+        setEngine('kokoro')
+        setAutoSpeak(true)
         setProgress(1)
         setProgressText('Kokoro TTS ready (cached for offline use).')
         return
       }
 
       if (msg.type === 'audio') {
+        setIsSynthesizing(false)
         void playBlob(msg.blob, msg.id)
         return
       }
@@ -230,6 +273,7 @@ export function useKokoroTTS() {
           setStatus('error')
           setError(msg.message)
         } else if (msg.id === requestIdRef.current) {
+          setIsSynthesizing(false)
           setIsSpeaking(false)
           setError(msg.message)
         }
@@ -242,12 +286,13 @@ export function useKokoroTTS() {
       setError(event.message || 'Kokoro TTS worker crashed.')
     }
 
-    worker.postMessage({ type: 'load' })
-  }, [cleanup, playBlob, status, unlockAudio])
+    worker.postMessage({ type: 'load', dtype: kokoroDtype })
+  }, [cleanup, kokoroDtype, playBlob, status, unlockAudio])
 
   const unloadTTS = useCallback(() => {
     cleanup()
     setStatus('idle')
+    setEngine('system')
     setProgress(0)
     setProgressText('')
     setError(null)
@@ -262,28 +307,75 @@ export function useKokoroTTS() {
     (text: string) => {
       unlockAudio()
       const trimmed = text.trim()
-      if (!trimmed || !workerRef.current || status !== 'ready') return
+      if (!trimmed) return
 
       stopAudioPlayback()
       setError(null)
       const id = ++requestIdRef.current
-      setIsSpeaking(true)
-      workerRef.current.postMessage({
-        type: 'speak',
-        id,
-        text: trimmed,
-        voice,
-      })
+
+      // Use Kokoro neural voice when selected & loaded
+      if (engine === 'kokoro' && workerRef.current && status === 'ready') {
+        setIsSynthesizing(true)
+        setIsSpeaking(true)
+        workerRef.current.postMessage({
+          type: 'speak',
+          id,
+          text: trimmed,
+          voice,
+        })
+        return
+      }
+
+      // Instant zero-download UK system voice via Web Speech API
+      if (!supportsSystemSpeech) {
+        setError(
+          'System speech is unavailable in this browser. Load Kokoro Neural Voice in Settings instead.',
+        )
+        return
+      }
+
+      try {
+        const utterance = new SpeechSynthesisUtterance(trimmed)
+        utterance.lang = 'en-GB'
+        utterance.rate = 0.98
+        const ukVoice = pickBritishSystemVoice()
+        if (ukVoice) {
+          utterance.voice = ukVoice
+        }
+        utterance.onend = () => {
+          if (id === requestIdRef.current) setIsSpeaking(false)
+        }
+        utterance.onerror = () => {
+          if (id === requestIdRef.current) setIsSpeaking(false)
+        }
+        setIsSpeaking(true)
+        window.speechSynthesis.speak(utterance)
+      } catch {
+        setIsSpeaking(false)
+        setError('Could not start browser speech playback.')
+      }
     },
-    [status, stopAudioPlayback, unlockAudio, voice],
+    [
+      engine,
+      status,
+      stopAudioPlayback,
+      supportsSystemSpeech,
+      unlockAudio,
+      voice,
+    ],
   )
 
   return {
+    engine,
+    setEngine,
+    kokoroDtype,
+    supportsSystemSpeech,
     status,
     progress,
     progressText,
     error,
     isSpeaking,
+    isSynthesizing,
     voice,
     autoSpeak,
     setVoice,

@@ -327,11 +327,15 @@ function App() {
   } = useLocalCoach()
 
   const {
+    engine: ttsEngine,
+    setEngine: setTtsEngine,
+    kokoroDtype,
     status: ttsStatus,
     progress: ttsProgress,
     progressText: ttsProgressText,
     error: ttsError,
     isSpeaking,
+    isSynthesizing,
     voice: ttsVoice,
     autoSpeak,
     setVoice: setTtsVoice,
@@ -458,7 +462,7 @@ function App() {
       void commentOnMove(analysis, {
         onlineAllowed: effectiveOnline && isSignedIn,
       }).then((comment) => {
-        if (comment && ttsStatus === 'ready' && autoSpeak) {
+        if (comment && autoSpeak) {
           speak(comment)
         }
       })
@@ -604,7 +608,7 @@ function App() {
         const move = game.move({ from, to, promotion: 'q' })
         if (!move) return false
 
-        if (ttsStatus === 'ready' && autoSpeak) {
+        if (autoSpeak) {
           unlockAudio()
         }
 
@@ -1004,6 +1008,9 @@ function App() {
         supportsWebGPU={supportsWebGPU}
         onLoadCoach={() => void loadCoach()}
         onUnloadCoach={() => void unloadCoach()}
+        ttsEngine={ttsEngine}
+        onTtsEngineChange={setTtsEngine}
+        kokoroDtype={kokoroDtype}
         ttsStatus={ttsStatus}
         ttsProgress={ttsProgress}
         ttsProgressText={ttsProgressText}
@@ -1032,12 +1039,13 @@ function App() {
         gameId={tutorialGame}
         onSelectGame={setTutorialGame}
         onClose={() => setTutorialOpen(false)}
+        ttsEngine={ttsEngine}
         ttsStatus={ttsStatus}
         ttsProgress={ttsProgress}
         ttsProgressText={ttsProgressText}
         ttsError={ttsError}
         isSpeaking={isSpeaking}
-        onLoadTTS={loadTTS}
+        isSynthesizing={isSynthesizing}
         onSpeak={speak}
         onStopSpeaking={stopSpeaking}
       />
