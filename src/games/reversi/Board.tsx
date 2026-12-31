@@ -12,6 +12,7 @@ import type { ReversiDifficulty } from './ai'
 interface ReversiBoardProps {
   onBackToHub: () => void
   onOpenSettings: () => void
+  onOpenTutorial: () => void
   onGameComplete?: (
     difficulty: ReversiDifficulty,
     outcome: 'win' | 'loss' | 'draw',
@@ -21,6 +22,7 @@ interface ReversiBoardProps {
 export function ReversiBoard({
   onBackToHub,
   onOpenSettings,
+  onOpenTutorial,
   onGameComplete,
 }: ReversiBoardProps) {
   const [state, setState] = useState<ReversiState>(createInitialReversiState)
@@ -209,6 +211,13 @@ export function ReversiBoard({
         </div>
 
         <div className="header-badges">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onOpenTutorial}
+          >
+            ? Rules
+          </button>
           <button
             type="button"
             className="btn btn-secondary btn-sm"

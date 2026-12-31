@@ -11,6 +11,7 @@ import type { Connect4Difficulty } from './ai'
 interface Connect4BoardProps {
   onBackToHub: () => void
   onOpenSettings: () => void
+  onOpenTutorial: () => void
   onGameComplete?: (
     difficulty: Connect4Difficulty,
     outcome: 'win' | 'loss' | 'draw',
@@ -20,6 +21,7 @@ interface Connect4BoardProps {
 export function Connect4Board({
   onBackToHub,
   onOpenSettings,
+  onOpenTutorial,
   onGameComplete,
 }: Connect4BoardProps) {
   const [state, setState] = useState<Connect4State>(createInitialConnect4State)
@@ -189,6 +191,13 @@ export function Connect4Board({
         </div>
 
         <div className="header-badges">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onOpenTutorial}
+          >
+            ? Rules
+          </button>
           <button
             type="button"
             className="btn btn-secondary btn-sm"

@@ -16,6 +16,7 @@ import { classicPieces } from './components/ClassicPieces'
 import { SplashScreen } from './components/SplashScreen'
 import { type HubGameId, StartScreen } from './components/StartScreen'
 import { ShareRoomModal } from './components/ShareRoomModal'
+import { HowToPlayModal } from './components/HowToPlayModal'
 import { ReversiBoard } from './games/reversi/Board'
 import { Connect4Board } from './games/connect4/Board'
 import { CheckersBoard } from './games/checkers/Board'
@@ -267,6 +268,8 @@ function App() {
   const [gameMode, setGameMode] = useState<'ai' | 'pvp'>('ai')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  const [tutorialOpen, setTutorialOpen] = useState(false)
+  const [tutorialGame, setTutorialGame] = useState<HubGameId>('chess')
   const [showNotation, setShowNotation] = useState(true)
 
   const [snapshot, setSnapshot] = useState<GameSnapshot>(INITIAL_SNAPSHOT)
@@ -835,6 +838,11 @@ function App() {
     await challengeWinner(auth.profile.displayName)
   }, [challengeWinner, clearSelection, ensureSignedIn])
 
+  const handleOpenTutorial = useCallback((game: HubGameId) => {
+    setTutorialGame(game)
+    setTutorialOpen(true)
+  }, [])
+
   const handleSplashFinish = useCallback(() => {
     setShowSplash(false)
   }, [])
@@ -1011,6 +1019,20 @@ function App() {
         onClose={() => setShareOpen(false)}
       />
 
+      <HowToPlayModal
+        open={tutorialOpen}
+        gameId={tutorialGame}
+        onSelectGame={setTutorialGame}
+        onClose={() => setTutorialOpen(false)}
+        ttsStatus={ttsStatus}
+        ttsProgress={ttsProgress}
+        ttsProgressText={ttsProgressText}
+        isSpeaking={isSpeaking}
+        onLoadTTS={loadTTS}
+        onSpeak={speak}
+        onStopSpeaking={stopSpeaking}
+      />
+
       {screen === 'start' ? (
         <StartScreen
           selectedGame={selectedGame}
@@ -1052,6 +1074,7 @@ function App() {
           onNewGame={handleStartNewAiGame}
           onResumeGame={() => setScreen('chess')}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenTutorial={handleOpenTutorial}
           onCreateRoom={() => void handleCreateRoom()}
           onJoinRoom={(code) => void handleJoinRoom(code)}
           onStartQuickMatch={() => void handleStartQuickMatch()}
@@ -1066,6 +1089,7 @@ function App() {
         <ReversiBoard
           onBackToHub={() => setScreen('start')}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenTutorial={() => handleOpenTutorial('reversi')}
           onGameComplete={(diff, outcome) =>
             handleTabletopAiComplete('reversi', diff, outcome)
           }
@@ -1074,6 +1098,7 @@ function App() {
         <Connect4Board
           onBackToHub={() => setScreen('start')}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenTutorial={() => handleOpenTutorial('connect4')}
           onGameComplete={(diff, outcome) =>
             handleTabletopAiComplete('connect4', diff, outcome)
           }
@@ -1082,6 +1107,7 @@ function App() {
         <CheckersBoard
           onBackToHub={() => setScreen('start')}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenTutorial={() => handleOpenTutorial('checkers')}
           onGameComplete={(diff, outcome) =>
             handleTabletopAiComplete('checkers', diff, outcome)
           }
@@ -1149,6 +1175,13 @@ function App() {
               {!effectiveOnline && (
                 <span className="pill pill-offline">Offline</span>
               )}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => handleOpenTutorial('chess')}
+              >
+                ? Rules
+              </button>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"

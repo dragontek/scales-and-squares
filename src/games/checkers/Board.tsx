@@ -13,6 +13,7 @@ import type { CheckersDifficulty } from './ai'
 interface CheckersBoardProps {
   onBackToHub: () => void
   onOpenSettings: () => void
+  onOpenTutorial: () => void
   onGameComplete?: (
     difficulty: CheckersDifficulty,
     outcome: 'win' | 'loss' | 'draw',
@@ -22,6 +23,7 @@ interface CheckersBoardProps {
 export function CheckersBoard({
   onBackToHub,
   onOpenSettings,
+  onOpenTutorial,
   onGameComplete,
 }: CheckersBoardProps) {
   const [state, setState] = useState<CheckersState>(createInitialCheckersState)
@@ -227,6 +229,13 @@ export function CheckersBoard({
         </div>
 
         <div className="header-badges">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onOpenTutorial}
+          >
+            ? Rules
+          </button>
           <button
             type="button"
             className="btn btn-secondary btn-sm"

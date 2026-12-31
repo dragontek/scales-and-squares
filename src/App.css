@@ -1789,3 +1789,81 @@
   line-height: 1;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
 }
+
+/* ==========================================================================
+   How to Play / Tutorial Modal
+   ========================================================================== */
+.tutorial-modal {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  max-inline-size: min(520px, calc(100dvw - 24px));
+  inline-size: 100%;
+  max-block-size: 86dvh;
+  overscroll-behavior: contain;
+}
+
+.tutorial-modal::backdrop {
+  background: rgba(0, 0, 0, 0.68);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.tutorial-card {
+  display: flex;
+  flex-direction: column;
+  max-block-size: 86dvh;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.6);
+}
+
+.tutorial-body {
+  padding: 1rem 1.1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.tutorial-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.tutorial-hero h3 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.tutorial-goal {
+  padding: 0.65rem 0.85rem;
+  border-radius: 8px;
+  background: rgba(200, 155, 60, 0.14);
+  border: 1px solid rgba(200, 155, 60, 0.4);
+  font-size: 0.88rem;
+}
+
+.tutorial-section h4 {
+  margin: 0 0 0.35rem;
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  color: var(--accent);
+}
+
+.tutorial-list {
+  margin: 0;
+  padding-inline-start: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.86rem;
+  color: var(--text);
+}

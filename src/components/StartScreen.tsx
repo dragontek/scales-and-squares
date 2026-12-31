@@ -34,6 +34,7 @@ interface StartScreenProps {
   onNewGame: () => void
   onResumeGame: () => void
   onOpenSettings: () => void
+  onOpenTutorial: (game: HubGameId) => void
   onCreateRoom: () => void
   onJoinRoom: (code: string) => void
   onStartQuickMatch: () => void
@@ -75,6 +76,7 @@ export function StartScreen({
   onNewGame,
   onResumeGame,
   onOpenSettings,
+  onOpenTutorial,
   onCreateRoom,
   onJoinRoom,
   onStartQuickMatch,
@@ -388,6 +390,31 @@ export function StartScreen({
             </span>
           </button>
         )}
+
+        <button
+          type="button"
+          className="menu-card"
+          onClick={() => onOpenTutorial(selectedGame)}
+        >
+          <span className="menu-card-icon" aria-hidden="true">
+            ?
+          </span>
+          <span className="menu-card-body">
+            <span className="menu-card-title">
+              How to Play{' '}
+              {selectedGame === 'chess'
+                ? 'Chess'
+                : selectedGame === 'reversi'
+                  ? 'Reversi'
+                  : selectedGame === 'connect4'
+                    ? 'Connect Four'
+                    : 'Checkers'}
+            </span>
+            <span className="menu-card-desc">
+              Quick rules, pub strategy tips &amp; Kokoro UK voice readout
+            </span>
+          </span>
+        </button>
 
         <button
           type="button"
