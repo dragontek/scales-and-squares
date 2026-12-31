@@ -1,0 +1,410 @@
+import { useEffect, useRef } from 'react'
+import { COACH_MODELS, type CoachStatus } from '../hooks/useLocalCoach'
+import {
+  KOKORO_VOICES,
+  type KokoroVoiceId,
+  type TTSStatus,
+} from '../hooks/useKokoroTTS'
+
+export interface DifficultyPreset {
+  id: string
+  label: string
+  skillLevel: number
+  depth: number
+}
+
+interface SettingsDrawerProps {
+  open: boolean
+  onClose: () => void
+  difficulties: DifficultyPreset[]
+  difficultyId: string
+  onDifficultyChange: (id: string) => void
+  isEngineThinking: boolean
+  showNotation: boolean
+  onShowNotationChange: (show: boolean) => void
+  coachModelId: string
+  onCoachModelChange: (id: string) => void
+  coachStatus: CoachStatus
+  coachProgress: number
+  coachProgressText: string
+  coachError: string | null
+  supportsWebGPU: boolean
+  onLoadCoach: () => void
+  onUnloadCoach: () => void
+  ttsStatus: TTSStatus
+  ttsProgress: number
+  ttsProgressText: string
+  ttsError: string | null
+  isSpeaking: boolean
+  ttsVoice: KokoroVoiceId
+  autoSpeak: boolean
+  onTtsVoiceChange: (voice: KokoroVoiceId) => void
+  onAutoSpeakChange: (enabled: boolean) => void
+  onLoadTTS: () => void
+  onUnloadTTS: () => void
+  onStopSpeaking: () => void
+}
+
+export function SettingsDrawer({
+  open,
+  onClose,
+  difficulties,
+  difficultyId,
+  onDifficultyChange,
+  isEngineThinking,
+  showNotation,
+  onShowNotationChange,
+  coachModelId,
+  onCoachModelChange,
+  coachStatus,
+  coachProgress,
+  coachProgressText,
+  coachError,
+  supportsWebGPU,
+  onLoadCoach,
+  onUnloadCoach,
+  ttsStatus,
+  ttsProgress,
+  ttsProgressText,
+  ttsError,
+  isSpeaking,
+  ttsVoice,
+  autoSpeak,
+  onTtsVoiceChange,
+  onAutoSpeakChange,
+  onLoadTTS,
+  onUnloadTTS,
+  onStopSpeaking,
+}: SettingsDrawerProps) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null)
+  const scrollerRef = useRef<HTMLDivElement | null>(null)
+  const sheetRef = useRef<HTMLElement | null>(null)
+  const hasOpenedRef = useRef(false)
+  const onCloseRef = useRef(onClose)
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  // Track sheet visibility via IntersectionObserver so swipe, backdrop click,
+  // Escape, and Close button all converge cleanly after the slide-out finishes.
+  useEffect(() => {
+    const dialog = dialogRef.current
+    const scroller = scrollerRef.current
+    const sheet = sheetRef.current
+    if (!dialog || !scroller || !sheet) return
+
+    const supportsScrollTimeline = CSS.supports('animation-timeline: scroll()')
+    const handleScroll = () => {
+      if (supportsScrollTimeline) return
+      const width = sheet.offsetWidth || 1
+      const ratio = Math.max(0, Math.min(1, scroller.scrollLeft / width))
+      dialog.style.setProperty('--drawer-backdrop', String(ratio))
+    }
+
+    if (!supportsScrollTimeline) {
+      scroller.addEventListener('scroll', handleScroll, { passive: true })
+    }
+
+    const visibleThreshold = 1 / Math.max(window.innerWidth, 320)
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1]
+        if (!entry) return
+        if (entry.intersectionRatio >= 0.99) {
+          hasOpenedRef.current = true
+        } else if (
+          hasOpenedRef.current &&
+          entry.intersectionRatio < visibleThreshold
+        ) {
+          hasOpenedRef.current = false
+          if (dialog.open) {
+            dialog.close()
+          }
+          onCloseRef.current()
+        }
+      },
+      { root: dialog, threshold: [visibleThreshold, 0.99] },
+    )
+
+    observer.observe(sheet)
+
+    return () => {
+      observer.disconnect()
+      if (!supportsScrollTimeline) {
+        scroller.removeEventListener('scroll', handleScroll)
+      }
+    }
+  }, [])
+
+  // Open / close synchronization with React `open` prop
+  useEffect(() => {
+    const dialog = dialogRef.current
+    const scroller = scrollerRef.current
+    const sheet = sheetRef.current
+    if (!dialog || !scroller || !sheet) return
+
+    let cancelled = false
+
+    if (open) {
+      if (!dialog.open) {
+        hasOpenedRef.current = false
+        dialog.showModal()
+
+        const animateOpen = async () => {
+          // Ensure initial scroll position starts at 0 (closed spacer on left)
+          scroller.scrollTo({ left: 0, behavior: 'instant' })
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          )
+          if (cancelled) return
+          scroller.scrollTo({ left: sheet.offsetWidth, behavior: 'auto' })
+        }
+        void animateOpen()
+      }
+    } else if (dialog.open) {
+      scroller.scrollTo({ left: 0, behavior: 'auto' })
+    }
+
+    return () => {
+      cancelled = true
+    }
+  }, [open])
+
+  const requestAnimatedClose = () => {
+    const scroller = scrollerRef.current
+    const dialog = dialogRef.current
+    if (!scroller || !dialog) {
+      onClose()
+      return
+    }
+    if (!hasOpenedRef.current) {
+      if (dialog.open) dialog.close()
+      onClose()
+      return
+    }
+    scroller.scrollTo({ left: 0, behavior: 'auto' })
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      id="settings-drawer"
+      className="settings-drawer"
+      aria-labelledby="settings-drawer-title"
+      onClick={(e) => {
+        if (sheetRef.current && !sheetRef.current.contains(e.target as Node)) {
+          requestAnimatedClose()
+        }
+      }}
+      onCancel={(e) => {
+        if (e.cancelable) {
+          e.preventDefault()
+          requestAnimatedClose()
+        }
+      }}
+    >
+      <div ref={scrollerRef} className="drawer-scroller">
+        <aside ref={sheetRef} className="drawer-sheet">
+          <div className="drawer-header">
+            <h2 id="settings-drawer-title">Settings</h2>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={requestAnimatedClose}
+              aria-label="Close settings"
+              autoFocus
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="drawer-body">
+            <section className="drawer-section">
+              <h3>Engine &amp; Board</h3>
+
+              <label className="drawer-field">
+                <span>Stockfish Difficulty</span>
+                <select
+                  value={difficultyId}
+                  onChange={(e) => onDifficultyChange(e.target.value)}
+                  disabled={isEngineThinking}
+                >
+                  {difficulties.map((preset) => (
+                    <option key={preset.id} value={preset.id}>
+                      {preset.label} (Lv {preset.skillLevel} / D{preset.depth})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="drawer-toggle">
+                <span>Show board coordinates</span>
+                <input
+                  type="checkbox"
+                  checked={showNotation}
+                  onChange={(e) => onShowNotationChange(e.target.checked)}
+                />
+              </label>
+            </section>
+
+            <section className="drawer-section">
+              <div className="drawer-section-header">
+                <div>
+                  <h3>Local AI Coach (WebLLM)</h3>
+                  <p className="panel-meta">On-device WebGPU commentary</p>
+                </div>
+
+                {coachStatus === 'ready' ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={onUnloadCoach}
+                  >
+                    Unload
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-accent btn-sm"
+                    onClick={onLoadCoach}
+                    disabled={coachStatus === 'loading'}
+                  >
+                    {coachStatus === 'loading' ? 'Loading...' : 'Load LLM'}
+                  </button>
+                )}
+              </div>
+
+              <label className="drawer-field">
+                <span>Model</span>
+                <select
+                  value={coachModelId}
+                  onChange={(e) => onCoachModelChange(e.target.value)}
+                  disabled={
+                    coachStatus === 'loading' || coachStatus === 'ready'
+                  }
+                >
+                  {COACH_MODELS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {coachStatus === 'idle' && (
+                <p className="coach-hint">
+                  Stockfish move grades always run locally. Load a WebGPU LLM
+                  for natural-language coaching grounded in Stockfish&apos;s
+                  evaluation.
+                  {!supportsWebGPU &&
+                    ' (WebGPU was not detected in this browser.)'}
+                </p>
+              )}
+
+              {coachStatus === 'loading' && (
+                <div className="coach-progress" aria-live="polite">
+                  <progress max={1} value={coachProgress} />
+                  <span>
+                    {Math.round(coachProgress * 100)}% —{' '}
+                    {coachProgressText || 'Initializing WebLLM...'}
+                  </span>
+                </div>
+              )}
+
+              {coachError && (
+                <div className="alert-error" role="alert">
+                  {coachError}
+                </div>
+              )}
+            </section>
+
+            <section className="drawer-section">
+              <div className="drawer-section-header">
+                <div>
+                  <h3>Coach Voice (Kokoro TTS)</h3>
+                  <p className="panel-meta">On-device WASM (~86 MB, q8)</p>
+                </div>
+
+                {ttsStatus === 'ready' ? (
+                  <div className="tts-actions">
+                    {isSpeaking && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={onStopSpeaking}
+                      >
+                        Stop
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={onUnloadTTS}
+                    >
+                      Unload
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={onLoadTTS}
+                    disabled={ttsStatus === 'loading'}
+                  >
+                    {ttsStatus === 'loading' ? 'Loading...' : 'Load Voice'}
+                  </button>
+                )}
+              </div>
+
+              {ttsStatus === 'loading' && (
+                <div className="coach-progress" aria-live="polite">
+                  <progress max={1} value={ttsProgress} />
+                  <span>
+                    {Math.round(ttsProgress * 100)}% —{' '}
+                    {ttsProgressText || 'Loading Kokoro TTS...'}
+                  </span>
+                </div>
+              )}
+
+              {ttsError && (
+                <div className="alert-error" role="alert">
+                  {ttsError}
+                </div>
+              )}
+
+              {ttsStatus === 'ready' && (
+                <>
+                  <label className="drawer-field">
+                    <span>Voice</span>
+                    <select
+                      value={ttsVoice}
+                      onChange={(e) =>
+                        onTtsVoiceChange(e.target.value as KokoroVoiceId)
+                      }
+                    >
+                      {KOKORO_VOICES.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="drawer-toggle">
+                    <span>Auto-speak coach comments</span>
+                    <input
+                      type="checkbox"
+                      checked={autoSpeak}
+                      onChange={(e) => onAutoSpeakChange(e.target.checked)}
+                    />
+                  </label>
+                </>
+              )}
+            </section>
+          </div>
+        </aside>
+      </div>
+    </dialog>
+  )
+}
