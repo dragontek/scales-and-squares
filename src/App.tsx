@@ -14,8 +14,11 @@ import { useMultiplayerGame } from './hooks/useMultiplayerGame'
 import { useInstallPrompt } from './hooks/useInstallPrompt'
 import { classicPieces } from './components/ClassicPieces'
 import { SplashScreen } from './components/SplashScreen'
-import { StartScreen } from './components/StartScreen'
+import { type HubGameId, StartScreen } from './components/StartScreen'
 import { ShareRoomModal } from './components/ShareRoomModal'
+import { ReversiBoard } from './games/reversi/Board'
+import { Connect4Board } from './games/connect4/Board'
+import { CheckersBoard } from './games/checkers/Board'
 import {
   type DifficultyPreset,
   SettingsDrawer,
@@ -259,7 +262,8 @@ function App() {
 
   const [initialRoomCode] = useState(getInitialRoomCode)
   const [showSplash, setShowSplash] = useState(true)
-  const [screen, setScreen] = useState<'start' | 'game'>('start')
+  const [selectedGame, setSelectedGame] = useState<HubGameId>('chess')
+  const [screen, setScreen] = useState<'start' | HubGameId>('start')
   const [gameMode, setGameMode] = useState<'ai' | 'pvp'>('ai')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
@@ -356,8 +360,9 @@ function App() {
   const handleMatchFound = useCallback(() => {
     setSelectedSquare(null)
     setLegalTargets([])
+    setSelectedGame('chess')
     setGameMode('pvp')
-    setScreen('game')
+    setScreen('chess')
   }, [])
 
   const {
@@ -750,10 +755,39 @@ function App() {
 
   const handleStartNewAiGame = useCallback(() => {
     leaveOnlineGame()
+    setSelectedGame('chess')
     setGameMode('ai')
     handleNewGame()
-    setScreen('game')
+    setScreen('chess')
   }, [handleNewGame, leaveOnlineGame])
+
+  const handleLaunchTabletopGame = useCallback(
+    (game: Exclude<HubGameId, 'chess'>) => {
+      setSelectedGame(game)
+      setScreen(game)
+    },
+    [],
+  )
+
+  const handleTabletopAiComplete = useCallback(
+    (
+      gamePrefix: 'reversi' | 'connect4' | 'checkers',
+      diff: 'easy' | 'medium' | 'hard',
+      outcome: 'win' | 'loss' | 'draw',
+    ) => {
+      if (!effectiveOnline || !isSignedIn) return
+      const category = `${gamePrefix}_${diff}` as Exclude<
+        LeaderboardCategory,
+        'pvp'
+      >
+      void recordAiGameResult(
+        category,
+        outcome,
+        displayName || undefined,
+      ).catch(() => {})
+    },
+    [displayName, effectiveOnline, isSignedIn],
+  )
 
   const handleCreateRoom = useCallback(async () => {
     const auth = await ensureSignedIn()
@@ -761,8 +795,9 @@ function App() {
     const game = await createRoom(auth.profile.displayName)
     if (game) {
       clearSelection()
+      setSelectedGame('chess')
       setGameMode('pvp')
-      setScreen('game')
+      setScreen('chess')
     }
   }, [clearSelection, createRoom, ensureSignedIn])
 
@@ -773,8 +808,9 @@ function App() {
       const game = await joinRoom(code, auth.profile.displayName)
       if (game) {
         clearSelection()
+        setSelectedGame('chess')
         setGameMode('pvp')
-        setScreen('game')
+        setScreen('chess')
       }
     },
     [clearSelection, ensureSignedIn, joinRoom],
@@ -786,8 +822,9 @@ function App() {
     const game = await startQuickMatch(auth.profile.displayName)
     if (game) {
       clearSelection()
+      setSelectedGame('chess')
       setGameMode('pvp')
-      setScreen('game')
+      setScreen('chess')
     }
   }, [clearSelection, ensureSignedIn, startQuickMatch])
 
@@ -976,6 +1013,9 @@ function App() {
 
       {screen === 'start' ? (
         <StartScreen
+          selectedGame={selectedGame}
+          onSelectGame={setSelectedGame}
+          onLaunchTabletopGame={handleLaunchTabletopGame}
           hasActiveGame={hasActiveGame}
           isEngineReady={isEngineReady}
           networkOnline={networkOnline}
@@ -1010,7 +1050,7 @@ function App() {
           }}
           onSignOut={signOut}
           onNewGame={handleStartNewAiGame}
-          onResumeGame={() => setScreen('game')}
+          onResumeGame={() => setScreen('chess')}
           onOpenSettings={() => setSettingsOpen(true)}
           onCreateRoom={() => void handleCreateRoom()}
           onJoinRoom={(code) => void handleJoinRoom(code)}
@@ -1022,6 +1062,30 @@ function App() {
           onPromptInstall={() => void promptInstall()}
           onDismissInstall={dismissInstall}
         />
+      ) : screen === 'reversi' ? (
+        <ReversiBoard
+          onBackToHub={() => setScreen('start')}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onGameComplete={(diff, outcome) =>
+            handleTabletopAiComplete('reversi', diff, outcome)
+          }
+        />
+      ) : screen === 'connect4' ? (
+        <Connect4Board
+          onBackToHub={() => setScreen('start')}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onGameComplete={(diff, outcome) =>
+            handleTabletopAiComplete('connect4', diff, outcome)
+          }
+        />
+      ) : screen === 'checkers' ? (
+        <CheckersBoard
+          onBackToHub={() => setScreen('start')}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onGameComplete={(diff, outcome) =>
+            handleTabletopAiComplete('checkers', diff, outcome)
+          }
+        />
       ) : (
         <div className="app-shell">
           <header className="app-header">
@@ -1030,9 +1094,9 @@ function App() {
                 type="button"
                 className="btn btn-ghost btn-sm"
                 onClick={() => setScreen('start')}
-                aria-label="Back to main menu"
+                aria-label="Back to Scale & Square hub"
               >
-                ← Menu
+                ← Hub
               </button>
               <img
                 src={`${import.meta.env.BASE_URL}favicon.svg`}
@@ -1042,11 +1106,11 @@ function App() {
                 className="brand-icon"
               />
               <div>
-                <h1>Chess PWA</h1>
+                <h1>Scale &amp; Square</h1>
                 <p className="subtitle">
                   {gameMode === 'pvp' && onlineGame
-                    ? `${onlineGame.whiteName} vs. ${onlineGame.blackName ?? 'Waiting...'}`
-                    : `vs. Stockfish · ${difficulty.label}`}
+                    ? `Chess · ${onlineGame.whiteName} vs. ${onlineGame.blackName ?? 'Waiting...'}`
+                    : `Chess vs. Stockfish · ${difficulty.label}`}
                 </p>
               </div>
             </div>

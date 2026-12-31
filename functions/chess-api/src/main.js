@@ -13,6 +13,15 @@ const ALLOWED_AI_CATEGORIES = new Set([
   'intermediate',
   'advanced',
   'master',
+  'reversi_easy',
+  'reversi_medium',
+  'reversi_hard',
+  'connect4_easy',
+  'connect4_medium',
+  'connect4_hard',
+  'checkers_easy',
+  'checkers_medium',
+  'checkers_hard',
 ])
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'

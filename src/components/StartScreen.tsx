@@ -2,7 +2,12 @@ import { useState } from 'react'
 import { LeaderboardPanel } from './LeaderboardPanel'
 import { InstallBanner } from './InstallBanner'
 
+export type HubGameId = 'chess' | 'reversi' | 'connect4' | 'checkers'
+
 interface StartScreenProps {
+  selectedGame: HubGameId
+  onSelectGame: (game: HubGameId) => void
+  onLaunchTabletopGame: (game: Exclude<HubGameId, 'chess'>) => void
   hasActiveGame: boolean
   isEngineReady: boolean
   networkOnline: boolean
@@ -41,6 +46,9 @@ interface StartScreenProps {
 }
 
 export function StartScreen({
+  selectedGame,
+  onSelectGame,
+  onLaunchTabletopGame,
   hasActiveGame,
   isEngineReady,
   networkOnline,
@@ -107,14 +115,15 @@ export function StartScreen({
         <img
           src={`${import.meta.env.BASE_URL}favicon.svg`}
           alt=""
-          width={68}
-          height={68}
+          width={72}
+          height={72}
           className="start-logo"
         />
-        <h1>Chess PWA</h1>
+        <h1>Scale &amp; Square</h1>
+        <p className="brand-byline">by Dragontek Software</p>
         <p className="start-tagline">
-          Switch seamlessly between Offline Stockfish + Local AI and Online
-          Multiplayer + Leaderboards.
+          Old English pub tabletop — play offline against the House, pass &amp;
+          play, or challenge friends online.
         </p>
 
         <div className="mode-switcher" role="group" aria-label="Connection mode">
@@ -267,43 +276,118 @@ export function StartScreen({
         </section>
       )}
 
+      <section className="hub-game-grid" aria-label="Choose a tabletop game">
+        {(
+          [
+            {
+              id: 'chess',
+              name: 'Chess',
+              icon: '♞',
+              desc: 'Stockfish WASM · AI Coach · Online PvP',
+            },
+            {
+              id: 'reversi',
+              name: 'Reversi',
+              icon: '◉',
+              desc: 'Othello · Corner-weight AI · 2P',
+            },
+            {
+              id: 'connect4',
+              name: 'Connect Four',
+              icon: '⬣',
+              desc: '7×6 Drop Rack · Minimax AI · 2P',
+            },
+            {
+              id: 'checkers',
+              name: 'Checkers',
+              icon: '♛',
+              desc: 'American Draughts · Jumps & Kings',
+            },
+          ] as const
+        ).map((game) => (
+          <button
+            key={game.id}
+            type="button"
+            className={`hub-game-card ${selectedGame === game.id ? 'hub-game-card-active' : ''}`}
+            onClick={() => onSelectGame(game.id)}
+          >
+            <span className="hub-game-icon" aria-hidden="true">
+              {game.icon}
+            </span>
+            <span className="hub-game-name">{game.name}</span>
+            <span className="hub-game-desc">{game.desc}</span>
+          </button>
+        ))}
+      </section>
+
       <nav className="start-menu" aria-label="Main menu">
-        {hasActiveGame && (
+        {selectedGame === 'chess' ? (
+          <>
+            {hasActiveGame && (
+              <button
+                type="button"
+                className="menu-card menu-card-primary"
+                onClick={onResumeGame}
+              >
+                <span className="menu-card-icon" aria-hidden="true">
+                  ▶
+                </span>
+                <span className="menu-card-body">
+                  <span className="menu-card-title">Resume Chess</span>
+                  <span className="menu-card-desc">
+                    Continue your match in progress
+                  </span>
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className={`menu-card ${hasActiveGame ? '' : 'menu-card-primary'}`}
+              onClick={onNewGame}
+            >
+              <span className="menu-card-icon" aria-hidden="true">
+                ♞
+              </span>
+              <span className="menu-card-body">
+                <span className="menu-card-title">New Chess Game</span>
+                <span className="menu-card-desc">
+                  vs. Stockfish ({difficultyLabel}) ·{' '}
+                  {effectiveOnline && isSignedIn
+                    ? 'Syncs W/L to Leaderboard'
+                    : 'Works offline'}
+                </span>
+              </span>
+            </button>
+          </>
+        ) : (
           <button
             type="button"
             className="menu-card menu-card-primary"
-            onClick={onResumeGame}
+            onClick={() => onLaunchTabletopGame(selectedGame)}
           >
             <span className="menu-card-icon" aria-hidden="true">
-              ▶
+              {selectedGame === 'reversi'
+                ? '◉'
+                : selectedGame === 'connect4'
+                  ? '⬣'
+                  : '♛'}
             </span>
             <span className="menu-card-body">
-              <span className="menu-card-title">Resume Game</span>
+              <span className="menu-card-title">
+                Play{' '}
+                {selectedGame === 'reversi'
+                  ? 'Reversi (Othello)'
+                  : selectedGame === 'connect4'
+                    ? 'Connect Four'
+                    : 'Checkers'}
+              </span>
               <span className="menu-card-desc">
-                Continue your match in progress
+                Offline AI (Easy / Medium / Hard) &amp; Local Pass-and-Play
               </span>
             </span>
           </button>
         )}
-
-        <button
-          type="button"
-          className={`menu-card ${hasActiveGame ? '' : 'menu-card-primary'}`}
-          onClick={onNewGame}
-        >
-          <span className="menu-card-icon" aria-hidden="true">
-            ♞
-          </span>
-          <span className="menu-card-body">
-            <span className="menu-card-title">New Game</span>
-            <span className="menu-card-desc">
-              vs. Stockfish ({difficultyLabel}) ·{' '}
-              {effectiveOnline && isSignedIn
-                ? 'Syncs W/L to Leaderboard'
-                : 'Works offline'}
-            </span>
-          </span>
-        </button>
 
         <button
           type="button"

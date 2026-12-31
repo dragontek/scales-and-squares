@@ -5,20 +5,54 @@ import {
   type LeaderboardStatRow,
 } from '../lib/appwrite'
 
-const CATEGORIES: { id: LeaderboardCategory; label: string }[] = [
-  { id: 'pvp', label: 'PvP' },
-  { id: 'beginner', label: 'Beginner' },
-  { id: 'casual', label: 'Casual' },
-  { id: 'intermediate', label: 'Intermediate' },
-  { id: 'advanced', label: 'Advanced' },
-  { id: 'master', label: 'Master' },
-]
+const GAME_GROUPS = [
+  {
+    id: 'chess',
+    label: 'Chess',
+    categories: [
+      { id: 'pvp', label: 'PvP' },
+      { id: 'beginner', label: 'Beginner' },
+      { id: 'casual', label: 'Casual' },
+      { id: 'intermediate', label: 'Intermediate' },
+      { id: 'advanced', label: 'Advanced' },
+      { id: 'master', label: 'Master' },
+    ] as { id: LeaderboardCategory; label: string }[],
+  },
+  {
+    id: 'reversi',
+    label: 'Reversi',
+    categories: [
+      { id: 'reversi_easy', label: 'Easy' },
+      { id: 'reversi_medium', label: 'Medium' },
+      { id: 'reversi_hard', label: 'Hard' },
+    ] as { id: LeaderboardCategory; label: string }[],
+  },
+  {
+    id: 'connect4',
+    label: 'Connect 4',
+    categories: [
+      { id: 'connect4_easy', label: 'Easy' },
+      { id: 'connect4_medium', label: 'Medium' },
+      { id: 'connect4_hard', label: 'Hard' },
+    ] as { id: LeaderboardCategory; label: string }[],
+  },
+  {
+    id: 'checkers',
+    label: 'Checkers',
+    categories: [
+      { id: 'checkers_easy', label: 'Easy' },
+      { id: 'checkers_medium', label: 'Medium' },
+      { id: 'checkers_hard', label: 'Hard' },
+    ] as { id: LeaderboardCategory; label: string }[],
+  },
+] as const
 
 interface LeaderboardPanelProps {
   enabled: boolean
 }
 
 export function LeaderboardPanel({ enabled }: LeaderboardPanelProps) {
+  const [gameGroup, setGameGroup] = useState<string>('chess')
   const [category, setCategory] = useState<LeaderboardCategory>('pvp')
   const [sortBy, setSortBy] = useState<'wins' | 'rating'>('rating')
   const [rows, setRows] = useState<LeaderboardStatRow[]>([])
@@ -71,11 +105,35 @@ export function LeaderboardPanel({ enabled }: LeaderboardPanelProps) {
     setSortBy(next === 'pvp' ? 'rating' : 'wins')
   }
 
+  const activeGroup =
+    GAME_GROUPS.find((g) => g.id === gameGroup) ?? GAME_GROUPS[0]
+
+  const handleSelectGameGroup = (nextGroupId: string) => {
+    setGameGroup(nextGroupId)
+    const found =
+      GAME_GROUPS.find((g) => g.id === nextGroupId) ?? GAME_GROUPS[0]
+    const firstCat = found.categories[0].id
+    setCategory(firstCat)
+    setSortBy(firstCat === 'pvp' ? 'rating' : 'wins')
+  }
+
   return (
     <div className="leaderboard-box">
       <div className="leaderboard-header">
         <strong>Leaderboards</strong>
         <div className="leaderboard-tools">
+          <select
+            className="leaderboard-sort"
+            value={gameGroup}
+            onChange={(e) => handleSelectGameGroup(e.target.value)}
+            aria-label="Leaderboard game"
+          >
+            {GAME_GROUPS.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.label}
+              </option>
+            ))}
+          </select>
           {category === 'pvp' && (
             <select
               className="leaderboard-sort"
@@ -103,7 +161,7 @@ export function LeaderboardPanel({ enabled }: LeaderboardPanelProps) {
         role="tablist"
         aria-label="Leaderboard categories"
       >
-        {CATEGORIES.map((item) => (
+        {activeGroup.categories.map((item) => (
           <button
             key={item.id}
             type="button"
