@@ -184,7 +184,7 @@ export function Connect4Board({
           <div>
             <h1>Connect Four</h1>
             <p className="subtitle">
-              Scale &amp; Square ·{' '}
+              Scales &amp; Squares ·{' '}
               {playMode === 'ai' ? `vs. House (${difficulty})` : 'Pass & Play'}
             </p>
           </div>

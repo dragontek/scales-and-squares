@@ -302,7 +302,7 @@ export function SettingsDrawer({
                   className="btn btn-primary"
                   onClick={onPromptInstall}
                 >
-                  Install Scale &amp; Square
+                  Install Scales &amp; Squares
                 </button>
               )}
             </section>

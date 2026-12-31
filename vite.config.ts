@@ -26,8 +26,8 @@ export default defineConfig({
       ],
       manifest: {
         id: base,
-        name: 'Scale & Square — Pub Board Game Hub',
-        short_name: 'Scale & Square',
+        name: 'Scales & Squares — Pub Board Game Hub',
+        short_name: 'Scales & Squares',
         description:
           'Old English pub tabletop PWA: Chess, Reversi, Connect Four, and Checkers — offline AI, Local AI Coach, and online multiplayer.',
         start_url: base,

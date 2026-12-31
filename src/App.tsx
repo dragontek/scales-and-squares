@@ -1137,7 +1137,7 @@ function App() {
                 type="button"
                 className="btn btn-ghost btn-sm"
                 onClick={() => setScreen('start')}
-                aria-label="Back to Scale & Square hub"
+                aria-label="Back to Scales & Squares hub"
               >
                 ← Hub
               </button>
@@ -1149,7 +1149,7 @@ function App() {
                 className="brand-icon"
               />
               <div>
-                <h1>Scale &amp; Square</h1>
+                <h1>Scales &amp; Squares</h1>
                 <p className="subtitle">
                   {gameMode === 'pvp' && onlineGame
                     ? `Chess · ${onlineGame.whiteName} vs. ${onlineGame.blackName ?? 'Waiting...'}`

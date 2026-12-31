@@ -35,7 +35,7 @@ export function SplashScreen({ isEngineReady, onFinish }: SplashScreenProps) {
       className={`splash-screen ${exiting ? 'splash-exiting' : ''}`}
       onClick={handleSkip}
       role="status"
-      aria-label="Loading Scale & Square"
+      aria-label="Loading Scales & Squares"
     >
       <div className="splash-card">
         <img
@@ -45,7 +45,7 @@ export function SplashScreen({ isEngineReady, onFinish }: SplashScreenProps) {
           height={88}
           className="splash-logo"
         />
-        <h1 className="splash-title">Scale &amp; Square</h1>
+        <h1 className="splash-title">Scales &amp; Squares</h1>
         <p className="splash-byline">by Dragontek Software</p>
         <p className="splash-subtitle">
           Old English Pub Tabletop · Chess · Reversi · Connect Four · Checkers

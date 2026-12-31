@@ -121,7 +121,7 @@ export function StartScreen({
           height={72}
           className="start-logo"
         />
-        <h1>Scale &amp; Square</h1>
+        <h1>Scales &amp; Squares</h1>
         <p className="brand-byline">by Dragontek Software</p>
         <p className="start-tagline">
           Old English pub tabletop — play offline against the House, pass &amp;
