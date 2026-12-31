@@ -344,6 +344,90 @@
 
 .comment-text {
   color: var(--text);
+  flex: 1;
+}
+
+.btn-speak {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.15rem 0.4rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 150ms ease;
+}
+
+.btn-speak:hover {
+  background: var(--surface-elevated);
+}
+
+.tts-section {
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.tts-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.tts-header > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.tts-title {
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.tts-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.tts-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  font-size: 0.84rem;
+}
+
+.tts-voice-select {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--text-muted);
+}
+
+.tts-voice-select select {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.3rem 0.5rem;
+  color: var(--text);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.tts-autospeak {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.tts-autospeak input {
+  accent-color: var(--accent);
 }
 
 .alert-error {

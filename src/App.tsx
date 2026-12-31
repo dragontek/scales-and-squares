@@ -8,6 +8,11 @@ import {
 } from 'react-chessboard'
 import { useStockfish } from './hooks/useStockfish'
 import { COACH_MODEL_ID, useLocalCoach } from './hooks/useLocalCoach'
+import {
+  KOKORO_VOICES,
+  type KokoroVoiceId,
+  useKokoroTTS,
+} from './hooks/useKokoroTTS'
 import { classicPieces } from './components/ClassicPieces'
 import './App.css'
 
@@ -197,6 +202,22 @@ function App() {
     clearComments,
   } = useLocalCoach()
 
+  const {
+    status: ttsStatus,
+    progress: ttsProgress,
+    progressText: ttsProgressText,
+    error: ttsError,
+    isSpeaking,
+    voice: ttsVoice,
+    autoSpeak,
+    setVoice: setTtsVoice,
+    setAutoSpeak,
+    loadTTS,
+    unloadTTS,
+    speak,
+    stopSpeaking,
+  } = useKokoroTTS()
+
   useEffect(() => {
     const handleOnline = () => setIsOnline(true)
     const handleOffline = () => setIsOnline(false)
@@ -261,7 +282,11 @@ function App() {
         syncFromGame()
 
         if (coachStatus === 'ready') {
-          void commentOnMove(move.san, game.fen(), 'White')
+          void commentOnMove(move.san, game.fen(), 'White').then((comment) => {
+            if (comment && ttsStatus === 'ready' && autoSpeak) {
+              speak(comment)
+            }
+          })
         }
 
         if (!game.isGameOver()) {
@@ -274,12 +299,15 @@ function App() {
       }
     },
     [
+      autoSpeak,
       clearSelection,
       coachStatus,
       commentOnMove,
       isEngineThinking,
+      speak,
       syncFromGame,
       triggerEngineReply,
+      ttsStatus,
     ],
   )
 
@@ -349,11 +377,12 @@ function App() {
   const handleNewGame = useCallback(() => {
     gameSessionRef.current += 1
     stopThinking()
+    stopSpeaking()
     gameRef.current.reset()
     clearSelection()
     clearComments()
     syncFromGame()
-  }, [clearComments, clearSelection, stopThinking, syncFromGame])
+  }, [clearComments, clearSelection, stopSpeaking, stopThinking, syncFromGame])
 
   const status = getGameStatus(snapshot, isEngineThinking)
 
@@ -610,12 +639,109 @@ function App() {
                       <li key={entry.id} className="comment-item">
                         <span className="comment-move">{entry.moveSan}</span>
                         <span className="comment-text">{entry.text}</span>
+                        {ttsStatus === 'ready' && (
+                          <button
+                            type="button"
+                            className="btn-speak"
+                            onClick={() => speak(entry.text)}
+                            aria-label={`Speak comment for ${entry.moveSan}`}
+                            title="Speak comment"
+                          >
+                            🔊
+                          </button>
+                        )}
                       </li>
                     ))}
                   </ul>
                 )}
               </div>
             )}
+
+            <div className="tts-section">
+              <div className="tts-header">
+                <div>
+                  <span className="tts-title">Coach Voice (Kokoro TTS)</span>
+                  <span className="panel-meta">
+                    On-device WASM (~86 MB, q8)
+                  </span>
+                </div>
+
+                {ttsStatus === 'ready' ? (
+                  <div className="tts-actions">
+                    {isSpeaking && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={stopSpeaking}
+                      >
+                        Stop
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={unloadTTS}
+                    >
+                      Unload
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={loadTTS}
+                    disabled={ttsStatus === 'loading'}
+                  >
+                    {ttsStatus === 'loading' ? 'Loading...' : 'Load Voice'}
+                  </button>
+                )}
+              </div>
+
+              {ttsStatus === 'loading' && (
+                <div className="coach-progress" aria-live="polite">
+                  <progress max={1} value={ttsProgress} />
+                  <span>
+                    {Math.round(ttsProgress * 100)}% —{' '}
+                    {ttsProgressText || 'Loading Kokoro TTS...'}
+                  </span>
+                </div>
+              )}
+
+              {ttsError && (
+                <div className="alert-error" role="alert">
+                  {ttsError}
+                </div>
+              )}
+
+              {ttsStatus === 'ready' && (
+                <div className="tts-controls">
+                  <label className="tts-voice-select">
+                    <span>Voice</span>
+                    <select
+                      value={ttsVoice}
+                      onChange={(e) =>
+                        setTtsVoice(e.target.value as KokoroVoiceId)
+                      }
+                    >
+                      {KOKORO_VOICES.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="tts-autospeak">
+                    <input
+                      type="checkbox"
+                      checked={autoSpeak}
+                      onChange={(e) => setAutoSpeak(e.target.checked)}
+                    />
+                    <span>Auto-speak</span>
+                  </label>
+                </div>
+              )}
+            </div>
           </section>
 
           <section
