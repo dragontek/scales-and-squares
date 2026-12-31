@@ -1,4 +1,4 @@
-import { Client, Databases, ID, Query } from 'node-appwrite'
+import { Client, ID, Query, TablesDB } from 'node-appwrite'
 import { Chess } from 'chess.js'
 
 const DB_ID = process.env.APPWRITE_DATABASE_ID || 'chess_db'
@@ -34,34 +34,48 @@ function computeElo(ratingA, ratingB, scoreA, kFactor = 32) {
   }
 }
 
-async function getOrCreateProfile(databases, userId, requestedName) {
+async function getOrCreateProfile(tablesDB, userId, requestedName) {
   try {
-    const existing = await databases.getDocument(DB_ID, PROFILES, userId)
+    const existing = await tablesDB.getRow({
+      databaseId: DB_ID,
+      tableId: PROFILES,
+      rowId: userId,
+    })
     if (requestedName && sanitizeName(requestedName) !== existing.displayName) {
-      return await databases.updateDocument(DB_ID, PROFILES, userId, {
-        displayName: sanitizeName(requestedName, existing.displayName),
+      return await tablesDB.updateRow({
+        databaseId: DB_ID,
+        tableId: PROFILES,
+        rowId: userId,
+        data: {
+          displayName: sanitizeName(requestedName, existing.displayName),
+        },
       })
     }
     return existing
   } catch {
-    return await databases.createDocument(DB_ID, PROFILES, userId, {
-      displayName: sanitizeName(requestedName, `Player-${userId.slice(-4)}`),
-      wins: 0,
-      losses: 0,
-      draws: 0,
-      rating: 1200,
-      gamesPlayed: 0,
+    return await tablesDB.createRow({
+      databaseId: DB_ID,
+      tableId: PROFILES,
+      rowId: userId,
+      data: {
+        displayName: sanitizeName(requestedName, `Player-${userId.slice(-4)}`),
+        wins: 0,
+        losses: 0,
+        draws: 0,
+        rating: 1200,
+        gamesPlayed: 0,
+      },
     })
   }
 }
 
-async function recordGameOutcome(databases, game, winner) {
+async function recordGameOutcome(tablesDB, game, winner) {
   if (!game.whiteId || !game.blackId) return
   if (winner !== 'white' && winner !== 'black' && winner !== 'draw') return
 
   const [whiteProfile, blackProfile] = await Promise.all([
-    getOrCreateProfile(databases, game.whiteId, game.whiteName),
-    getOrCreateProfile(databases, game.blackId, game.blackName),
+    getOrCreateProfile(tablesDB, game.whiteId, game.whiteName),
+    getOrCreateProfile(tablesDB, game.blackId, game.blackName),
   ])
 
   const whiteScore = winner === 'white' ? 1 : winner === 'draw' ? 0.5 : 0
@@ -70,19 +84,29 @@ async function recordGameOutcome(databases, game, winner) {
     : { nextA: whiteProfile.rating, nextB: blackProfile.rating }
 
   await Promise.all([
-    databases.updateDocument(DB_ID, PROFILES, game.whiteId, {
-      wins: whiteProfile.wins + (winner === 'white' ? 1 : 0),
-      losses: whiteProfile.losses + (winner === 'black' ? 1 : 0),
-      draws: whiteProfile.draws + (winner === 'draw' ? 1 : 0),
-      gamesPlayed: whiteProfile.gamesPlayed + 1,
-      rating: nextWhiteRating,
+    tablesDB.updateRow({
+      databaseId: DB_ID,
+      tableId: PROFILES,
+      rowId: game.whiteId,
+      data: {
+        wins: whiteProfile.wins + (winner === 'white' ? 1 : 0),
+        losses: whiteProfile.losses + (winner === 'black' ? 1 : 0),
+        draws: whiteProfile.draws + (winner === 'draw' ? 1 : 0),
+        gamesPlayed: whiteProfile.gamesPlayed + 1,
+        rating: nextWhiteRating,
+      },
     }),
-    databases.updateDocument(DB_ID, PROFILES, game.blackId, {
-      wins: blackProfile.wins + (winner === 'black' ? 1 : 0),
-      losses: blackProfile.losses + (winner === 'white' ? 1 : 0),
-      draws: blackProfile.draws + (winner === 'draw' ? 1 : 0),
-      gamesPlayed: blackProfile.gamesPlayed + 1,
-      rating: nextBlackRating,
+    tablesDB.updateRow({
+      databaseId: DB_ID,
+      tableId: PROFILES,
+      rowId: game.blackId,
+      data: {
+        wins: blackProfile.wins + (winner === 'black' ? 1 : 0),
+        losses: blackProfile.losses + (winner === 'white' ? 1 : 0),
+        draws: blackProfile.draws + (winner === 'draw' ? 1 : 0),
+        gamesPlayed: blackProfile.gamesPlayed + 1,
+        rating: nextBlackRating,
+      },
     }),
   ])
 }
@@ -103,11 +127,14 @@ export default async ({ req, res, error }) => {
     .setProject(projectId)
     .setKey(apiKey)
 
-  const databases = new Databases(client)
+  const tablesDB = new TablesDB(client)
 
   let body = {}
   try {
-    body = typeof req.body === 'string' && req.body ? JSON.parse(req.body) : req.body || {}
+    body =
+      typeof req.body === 'string' && req.body
+        ? JSON.parse(req.body)
+        : req.body || {}
   } catch {
     return res.json({ error: 'Invalid JSON payload.' }, 400)
   }
@@ -117,7 +144,7 @@ export default async ({ req, res, error }) => {
   try {
     if (action === 'ensure-profile') {
       const profile = await getOrCreateProfile(
-        databases,
+        tablesDB,
         userId,
         body.displayName,
       )
@@ -126,37 +153,42 @@ export default async ({ req, res, error }) => {
 
     if (action === 'create-room') {
       const profile = await getOrCreateProfile(
-        databases,
+        tablesDB,
         userId,
         body.displayName,
       )
       const chess = new Chess()
       let roomCode = generateRoomCode()
 
-      // Retry once if room code collides
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const existing = await databases.listDocuments(DB_ID, GAMES, [
-          Query.equal('roomCode', roomCode),
-          Query.limit(1),
-        ])
+        const existing = await tablesDB.listRows({
+          databaseId: DB_ID,
+          tableId: GAMES,
+          queries: [Query.equal('roomCode', roomCode), Query.limit(1)],
+        })
         if (existing.total === 0) break
         roomCode = generateRoomCode()
       }
 
-      const game = await databases.createDocument(DB_ID, GAMES, ID.unique(), {
-        roomCode,
-        status: 'waiting',
-        whiteId: userId,
-        blackId: null,
-        whiteName: profile.displayName,
-        blackName: null,
-        fen: chess.fen(),
-        movesJson: JSON.stringify([]),
-        turn: 'w',
-        winner: 'none',
-        endReason: 'none',
-        isRated: Boolean(body.isRated),
-        lastMoveAt: new Date().toISOString(),
+      const game = await tablesDB.createRow({
+        databaseId: DB_ID,
+        tableId: GAMES,
+        rowId: ID.unique(),
+        data: {
+          roomCode,
+          status: 'waiting',
+          whiteId: userId,
+          blackId: null,
+          whiteName: profile.displayName,
+          blackName: null,
+          fen: chess.fen(),
+          movesJson: JSON.stringify([]),
+          turn: 'w',
+          winner: 'none',
+          endReason: 'none',
+          isRated: Boolean(body.isRated),
+          lastMoveAt: new Date().toISOString(),
+        },
       })
 
       return res.json({ game })
@@ -170,15 +202,16 @@ export default async ({ req, res, error }) => {
         return res.json({ error: 'Room code is required.' }, 400)
       }
 
-      const found = await databases.listDocuments(DB_ID, GAMES, [
-        Query.equal('roomCode', code),
-        Query.limit(1),
-      ])
+      const found = await tablesDB.listRows({
+        databaseId: DB_ID,
+        tableId: GAMES,
+        queries: [Query.equal('roomCode', code), Query.limit(1)],
+      })
       if (found.total === 0) {
         return res.json({ error: `Room "${code}" not found.` }, 404)
       }
 
-      const game = found.documents[0]
+      const game = found.rows[0]
       if (game.whiteId === userId || game.blackId === userId) {
         return res.json({ game })
       }
@@ -187,16 +220,21 @@ export default async ({ req, res, error }) => {
       }
 
       const profile = await getOrCreateProfile(
-        databases,
+        tablesDB,
         userId,
         body.displayName,
       )
 
-      const updated = await databases.updateDocument(DB_ID, GAMES, game.$id, {
-        blackId: userId,
-        blackName: profile.displayName,
-        status: 'active',
-        lastMoveAt: new Date().toISOString(),
+      const updated = await tablesDB.updateRow({
+        databaseId: DB_ID,
+        tableId: GAMES,
+        rowId: game.$id,
+        data: {
+          blackId: userId,
+          blackName: profile.displayName,
+          status: 'active',
+          lastMoveAt: new Date().toISOString(),
+        },
       })
 
       return res.json({ game: updated })
@@ -204,21 +242,25 @@ export default async ({ req, res, error }) => {
 
     if (action === 'queue-matchmake') {
       const profile = await getOrCreateProfile(
-        databases,
+        tablesDB,
         userId,
         body.displayName,
       )
       const now = Date.now()
       const staleCutoff = new Date(now - 5 * 60 * 1000).toISOString()
 
-      const candidates = await databases.listDocuments(DB_ID, QUEUE, [
-        Query.equal('status', 'searching'),
-        Query.greaterThan('queuedAt', staleCutoff),
-        Query.limit(25),
-      ])
+      const candidates = await tablesDB.listRows({
+        databaseId: DB_ID,
+        tableId: QUEUE,
+        queries: [
+          Query.equal('status', 'searching'),
+          Query.greaterThan('queuedAt', staleCutoff),
+          Query.limit(25),
+        ],
+      })
 
-      const opponents = candidates.documents
-        .filter((doc) => doc.userId !== userId)
+      const opponents = candidates.rows
+        .filter((row) => row.userId !== userId)
         .sort(
           (a, b) =>
             Math.abs(a.rating - profile.rating) -
@@ -241,31 +283,45 @@ export default async ({ req, res, error }) => {
           ? { id: best.userId, name: best.displayName }
           : { id: userId, name: profile.displayName }
 
-        const game = await databases.createDocument(DB_ID, GAMES, ID.unique(), {
-          roomCode: null,
-          status: 'active',
-          whiteId: white.id,
-          blackId: black.id,
-          whiteName: white.name,
-          blackName: black.name,
-          fen: chess.fen(),
-          movesJson: JSON.stringify([]),
-          turn: 'w',
-          winner: 'none',
-          endReason: 'none',
-          isRated: true,
-          lastMoveAt: new Date().toISOString(),
+        const game = await tablesDB.createRow({
+          databaseId: DB_ID,
+          tableId: GAMES,
+          rowId: ID.unique(),
+          data: {
+            roomCode: null,
+            status: 'active',
+            whiteId: white.id,
+            blackId: black.id,
+            whiteName: white.name,
+            blackName: black.name,
+            fen: chess.fen(),
+            movesJson: JSON.stringify([]),
+            turn: 'w',
+            winner: 'none',
+            endReason: 'none',
+            isRated: true,
+            lastMoveAt: new Date().toISOString(),
+          },
         })
 
         // Notify waiting opponent via Realtime
-        await databases.updateDocument(DB_ID, QUEUE, best.$id, {
-          status: 'matched',
-          gameId: game.$id,
+        await tablesDB.updateRow({
+          databaseId: DB_ID,
+          tableId: QUEUE,
+          rowId: best.$id,
+          data: {
+            status: 'matched',
+            gameId: game.$id,
+          },
         })
 
         // Clean up caller's queue entry if one existed
         try {
-          await databases.deleteDocument(DB_ID, QUEUE, userId)
+          await tablesDB.deleteRow({
+            databaseId: DB_ID,
+            tableId: QUEUE,
+            rowId: userId,
+          })
         } catch {
           // Ignore if not present
         }
@@ -275,28 +331,32 @@ export default async ({ req, res, error }) => {
 
       const winRate =
         profile.gamesPlayed > 0 ? profile.wins / profile.gamesPlayed : 0.5
-      const queuePayload = {
-        userId,
-        displayName: profile.displayName,
-        rating: profile.rating,
-        winRate,
-        status: 'searching',
-        gameId: null,
-        queuedAt: new Date(now).toISOString(),
-      }
 
-      try {
-        await databases.updateDocument(DB_ID, QUEUE, userId, queuePayload)
-      } catch {
-        await databases.createDocument(DB_ID, QUEUE, userId, queuePayload)
-      }
+      await tablesDB.upsertRow({
+        databaseId: DB_ID,
+        tableId: QUEUE,
+        rowId: userId,
+        data: {
+          userId,
+          displayName: profile.displayName,
+          rating: profile.rating,
+          winRate,
+          status: 'searching',
+          gameId: null,
+          queuedAt: new Date(now).toISOString(),
+        },
+      })
 
       return res.json({ matched: false, queueId: userId })
     }
 
     if (action === 'cancel-matchmake') {
       try {
-        await databases.deleteDocument(DB_ID, QUEUE, userId)
+        await tablesDB.deleteRow({
+          databaseId: DB_ID,
+          tableId: QUEUE,
+          rowId: userId,
+        })
       } catch {
         // Already removed
       }
@@ -309,7 +369,11 @@ export default async ({ req, res, error }) => {
         return res.json({ error: 'gameId, from, and to are required.' }, 400)
       }
 
-      const game = await databases.getDocument(DB_ID, GAMES, gameId)
+      const game = await tablesDB.getRow({
+        databaseId: DB_ID,
+        tableId: GAMES,
+        rowId: gameId,
+      })
       if (game.status !== 'active') {
         return res.json({ error: 'Game is not active.' }, 409)
       }
@@ -367,18 +431,23 @@ export default async ({ req, res, error }) => {
         endReason = 'draw'
       }
 
-      const updated = await databases.updateDocument(DB_ID, GAMES, gameId, {
-        fen: chess.fen(),
-        movesJson: JSON.stringify(previousMoves),
-        turn: chess.turn(),
-        status,
-        winner,
-        endReason,
-        lastMoveAt: new Date().toISOString(),
+      const updated = await tablesDB.updateRow({
+        databaseId: DB_ID,
+        tableId: GAMES,
+        rowId: gameId,
+        data: {
+          fen: chess.fen(),
+          movesJson: JSON.stringify(previousMoves),
+          turn: chess.turn(),
+          status,
+          winner,
+          endReason,
+          lastMoveAt: new Date().toISOString(),
+        },
       })
 
       if (status === 'completed') {
-        await recordGameOutcome(databases, updated, winner)
+        await recordGameOutcome(tablesDB, updated, winner)
       }
 
       return res.json({ game: updated })
@@ -390,7 +459,11 @@ export default async ({ req, res, error }) => {
         return res.json({ error: 'gameId is required.' }, 400)
       }
 
-      const game = await databases.getDocument(DB_ID, GAMES, gameId)
+      const game = await tablesDB.getRow({
+        databaseId: DB_ID,
+        tableId: GAMES,
+        rowId: gameId,
+      })
       if (game.status !== 'active' && game.status !== 'waiting') {
         return res.json({ game })
       }
@@ -399,24 +472,34 @@ export default async ({ req, res, error }) => {
       }
 
       if (game.status === 'waiting') {
-        const updated = await databases.updateDocument(DB_ID, GAMES, gameId, {
-          status: 'abandoned',
-          winner: 'none',
-          endReason: 'abandoned',
-          lastMoveAt: new Date().toISOString(),
+        const updated = await tablesDB.updateRow({
+          databaseId: DB_ID,
+          tableId: GAMES,
+          rowId: gameId,
+          data: {
+            status: 'abandoned',
+            winner: 'none',
+            endReason: 'abandoned',
+            lastMoveAt: new Date().toISOString(),
+          },
         })
         return res.json({ game: updated })
       }
 
       const winner = game.whiteId === userId ? 'black' : 'white'
-      const updated = await databases.updateDocument(DB_ID, GAMES, gameId, {
-        status: 'completed',
-        winner,
-        endReason: 'resign',
-        lastMoveAt: new Date().toISOString(),
+      const updated = await tablesDB.updateRow({
+        databaseId: DB_ID,
+        tableId: GAMES,
+        rowId: gameId,
+        data: {
+          status: 'completed',
+          winner,
+          endReason: 'resign',
+          lastMoveAt: new Date().toISOString(),
+        },
       })
 
-      await recordGameOutcome(databases, updated, winner)
+      await recordGameOutcome(tablesDB, updated, winner)
       return res.json({ game: updated })
     }
 

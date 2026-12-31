@@ -5,6 +5,6 @@
   "main": "src/main.js",
   "dependencies": {
     "chess.js": "^1.4.0",
-    "node-appwrite": "^17.0.0"
+    "node-appwrite": "^33.1.1"
   }
 }
