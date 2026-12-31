@@ -1,19 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Chess, type Color, type Square } from 'chess.js'
+import { Chess, type Color, type Move, type Square } from 'chess.js'
 import {
   Chessboard,
   type ChessboardOptions,
   type PieceDropHandlerArgs,
   type SquareHandlerArgs,
 } from 'react-chessboard'
-import { useStockfish } from './hooks/useStockfish'
-import { COACH_MODEL_ID, useLocalCoach } from './hooks/useLocalCoach'
+import { type EngineEvaluation, useStockfish } from './hooks/useStockfish'
+import { COACH_MODELS, useLocalCoach } from './hooks/useLocalCoach'
 import {
   KOKORO_VOICES,
   type KokoroVoiceId,
   useKokoroTTS,
 } from './hooks/useKokoroTTS'
 import { classicPieces } from './components/ClassicPieces'
+import {
+  buildMoveAnalysis,
+  formatEvalLabel,
+  type MoveQuality,
+} from './utils/chessAnalysis'
 import './App.css'
 
 interface DifficultyPreset {
@@ -30,6 +35,14 @@ const DIFFICULTIES: DifficultyPreset[] = [
   { id: 'advanced', label: 'Advanced', skillLevel: 15, depth: 12 },
   { id: 'master', label: 'Master', skillLevel: 20, depth: 14 },
 ]
+
+const QUALITY_LABELS: Record<MoveQuality, string> = {
+  best: 'Best',
+  good: 'Good',
+  inaccuracy: 'Inaccuracy',
+  mistake: 'Mistake',
+  blunder: 'Blunder',
+}
 
 interface MovePair {
   moveNumber: number
@@ -166,11 +179,13 @@ function App() {
   // Keep Chess instance in a ref to preserve full move history, undo, and repetition state
   const gameRef = useRef<Chess>(new Chess())
   const gameSessionRef = useRef(0)
+  const preMoveEvalRef = useRef<EngineEvaluation | null>(null)
 
   const [snapshot, setSnapshot] = useState<GameSnapshot>(INITIAL_SNAPSHOT)
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null)
   const [legalTargets, setLegalTargets] = useState<LegalTarget[]>([])
   const [difficultyId, setDifficultyId] = useState<string>('casual')
+  const [evalLabel, setEvalLabel] = useState<string>('0.0')
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   )
@@ -185,10 +200,13 @@ function App() {
     isThinking: isEngineThinking,
     error: engineError,
     askForMove,
+    evaluatePosition,
     stopThinking,
   } = useStockfish()
 
   const {
+    modelId: coachModelId,
+    setModelId: setCoachModelId,
     status: coachStatus,
     progress: coachProgress,
     progressText: coachProgressText,
@@ -238,34 +256,103 @@ function App() {
     setLegalTargets([])
   }, [])
 
-  const triggerEngineReply = useCallback(async () => {
+  const primePreMoveEval = useCallback(
+    async (fenToEval: string, session: number) => {
+      const result = await evaluatePosition(fenToEval, 10)
+      if (!result || session !== gameSessionRef.current) return
+      if (gameRef.current.fen() !== fenToEval) return
+      preMoveEvalRef.current = result
+      setEvalLabel(formatEvalLabel(result.evalCp, result.mate))
+    },
+    [evaluatePosition],
+  )
+
+  useEffect(() => {
+    if (!isEngineReady) return
     const game = gameRef.current
-    if (game.isGameOver() || game.turn() !== 'b') return
-
-    const session = gameSessionRef.current
-    const currentFen = game.fen()
-    const bestMoveUci = await askForMove(
-      currentFen,
-      difficulty.skillLevel,
-      difficulty.depth,
-    )
-
-    if (!bestMoveUci || session !== gameSessionRef.current) return
-    if (game.turn() !== 'b' || game.isGameOver()) return
-
-    const from = bestMoveUci.slice(0, 2)
-    const to = bestMoveUci.slice(2, 4)
-    const promotion = bestMoveUci.length > 4 ? bestMoveUci[4] : undefined
-
-    try {
-      const move = game.move({ from, to, promotion })
-      if (move) {
-        syncFromGame()
-      }
-    } catch {
-      // Ignore invalid engine reply if board state changed concurrently
+    if (game.turn() === 'w' && !game.isGameOver()) {
+      void primePreMoveEval(game.fen(), gameSessionRef.current)
     }
-  }, [askForMove, difficulty.depth, difficulty.skillLevel, syncFromGame])
+  }, [isEngineReady, primePreMoveEval])
+
+  const handleAfterPlayerMove = useCallback(
+    async (
+      move: Move,
+      preFen: string,
+      postFen: string,
+      preEval: EngineEvaluation | null,
+      session: number,
+    ) => {
+      const game = gameRef.current
+
+      // 1. Run fast unbiased Stockfish eval after White's move for grounded coaching
+      const postEval = game.isGameOver()
+        ? null
+        : await evaluatePosition(postFen, 10)
+
+      if (session !== gameSessionRef.current) return
+
+      if (postEval) {
+        setEvalLabel(formatEvalLabel(postEval.evalCp, postEval.mate))
+      }
+
+      const analysis = buildMoveAnalysis({
+        move,
+        preFen,
+        postFen,
+        gameAfterMove: game,
+        preEval,
+        postEval,
+      })
+
+      void commentOnMove(analysis).then((comment) => {
+        if (comment && ttsStatus === 'ready' && autoSpeak) {
+          speak(comment)
+        }
+      })
+
+      if (game.isGameOver() || game.turn() !== 'b') return
+
+      // 2. Ask Stockfish for Black's actual move at the selected difficulty
+      const reply = await askForMove(
+        postFen,
+        difficulty.skillLevel,
+        difficulty.depth,
+      )
+
+      if (!reply?.bestMove || session !== gameSessionRef.current) return
+      if (game.turn() !== 'b' || game.isGameOver()) return
+
+      const from = reply.bestMove.slice(0, 2)
+      const to = reply.bestMove.slice(2, 4)
+      const promotion =
+        reply.bestMove.length > 4 ? reply.bestMove[4] : undefined
+
+      try {
+        const blackMove = game.move({ from, to, promotion })
+        if (blackMove) {
+          syncFromGame()
+          if (!game.isGameOver()) {
+            void primePreMoveEval(game.fen(), session)
+          }
+        }
+      } catch {
+        // Ignore invalid engine reply if board state changed concurrently
+      }
+    },
+    [
+      askForMove,
+      autoSpeak,
+      commentOnMove,
+      difficulty.depth,
+      difficulty.skillLevel,
+      evaluatePosition,
+      primePreMoveEval,
+      speak,
+      syncFromGame,
+      ttsStatus,
+    ],
+  )
 
   const attemptPlayerMove = useCallback(
     (from: string, to: string): boolean => {
@@ -274,41 +361,27 @@ function App() {
         return false
       }
 
+      const preFen = game.fen()
+      const preEval = preMoveEvalRef.current
+
       try {
         const move = game.move({ from, to, promotion: 'q' })
         if (!move) return false
 
+        preMoveEvalRef.current = null
         clearSelection()
         syncFromGame()
 
-        if (coachStatus === 'ready') {
-          void commentOnMove(move.san, game.fen(), 'White').then((comment) => {
-            if (comment && ttsStatus === 'ready' && autoSpeak) {
-              speak(comment)
-            }
-          })
-        }
-
-        if (!game.isGameOver()) {
-          void triggerEngineReply()
-        }
+        const session = gameSessionRef.current
+        const postFen = game.fen()
+        void handleAfterPlayerMove(move, preFen, postFen, preEval, session)
 
         return true
       } catch {
         return false
       }
     },
-    [
-      autoSpeak,
-      clearSelection,
-      coachStatus,
-      commentOnMove,
-      isEngineThinking,
-      speak,
-      syncFromGame,
-      triggerEngineReply,
-      ttsStatus,
-    ],
+    [clearSelection, handleAfterPlayerMove, isEngineThinking, syncFromGame],
   )
 
   const handlePieceDrop = useCallback(
@@ -358,31 +431,46 @@ function App() {
     const game = gameRef.current
     if (game.history().length === 0) return
 
-    gameSessionRef.current += 1
+    const session = ++gameSessionRef.current
+    preMoveEvalRef.current = null
     stopThinking()
     clearSelection()
 
     if (game.turn() === 'b') {
-      // Engine hasn't replied yet; undo player's move only
       game.undo()
     } else {
-      // Pop both engine reply and player move
       game.undo()
       game.undo()
     }
 
     syncFromGame()
-  }, [clearSelection, stopThinking, syncFromGame])
+    if (isEngineReady && !game.isGameOver()) {
+      void primePreMoveEval(game.fen(), session)
+    }
+  }, [clearSelection, isEngineReady, primePreMoveEval, stopThinking, syncFromGame])
 
   const handleNewGame = useCallback(() => {
-    gameSessionRef.current += 1
+    const session = ++gameSessionRef.current
+    preMoveEvalRef.current = null
     stopThinking()
     stopSpeaking()
     gameRef.current.reset()
+    setEvalLabel('0.0')
     clearSelection()
     clearComments()
     syncFromGame()
-  }, [clearComments, clearSelection, stopSpeaking, stopThinking, syncFromGame])
+    if (isEngineReady) {
+      void primePreMoveEval(gameRef.current.fen(), session)
+    }
+  }, [
+    clearComments,
+    clearSelection,
+    isEngineReady,
+    primePreMoveEval,
+    stopSpeaking,
+    stopThinking,
+    syncFromGame,
+  ])
 
   const status = getGameStatus(snapshot, isEngineThinking)
 
@@ -515,8 +603,16 @@ function App() {
             role="status"
             aria-live="polite"
           >
-            <span className="status-dot" aria-hidden="true" />
-            <span>{status.text}</span>
+            <span className="status-main">
+              <span className="status-dot" aria-hidden="true" />
+              <span>{status.text}</span>
+            </span>
+            <span
+              className="eval-badge"
+              title="Stockfish position evaluation (White's perspective)"
+            >
+              Eval {evalLabel}
+            </span>
           </div>
 
           {engineError && (
@@ -571,7 +667,7 @@ function App() {
               <div>
                 <h2 id="coach-heading">Local AI Coach</h2>
                 <p className="panel-meta">
-                  On-device WebGPU ({COACH_MODEL_ID})
+                  Stockfish-grounded commentary + optional WebGPU LLM
                 </p>
               </div>
 
@@ -581,7 +677,7 @@ function App() {
                   className="btn btn-ghost btn-sm"
                   onClick={() => void unloadCoach()}
                 >
-                  Unload
+                  Unload LLM
                 </button>
               ) : (
                 <button
@@ -590,18 +686,31 @@ function App() {
                   onClick={() => void loadCoach()}
                   disabled={coachStatus === 'loading'}
                 >
-                  {coachStatus === 'loading'
-                    ? 'Loading...'
-                    : 'Load Local AI Coach'}
+                  {coachStatus === 'loading' ? 'Loading...' : 'Load AI Coach'}
                 </button>
               )}
             </div>
 
+            <label className="model-select-row">
+              <span>Model</span>
+              <select
+                value={coachModelId}
+                onChange={(e) => setCoachModelId(e.target.value)}
+                disabled={coachStatus === 'loading' || coachStatus === 'ready'}
+              >
+                {COACH_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
             {coachStatus === 'idle' && (
               <p className="coach-hint">
-                Optional: downloads ~0.9 GB quantized weights once into browser
-                cache for private, 1-sentence move commentary. Stockfish always
-                handles the chess moves.
+                Stockfish move grades work out of the box. Optionally load a
+                local WebGPU model above for natural-language coaching grounded
+                in Stockfish&apos;s analysis.
                 {!supportsWebGPU &&
                   ' (Note: WebGPU was not detected in this browser.)'}
               </p>
@@ -623,22 +732,33 @@ function App() {
               </div>
             )}
 
-            {coachStatus === 'ready' && (
-              <div className="coach-feed" aria-live="polite">
-                {isCommenting && (
-                  <p className="coach-thinking">Analyzing your move...</p>
-                )}
-                {comments.length === 0 && !isCommenting ? (
-                  <p className="coach-hint">
-                    Coach is active. Make a move as White to get live
-                    commentary.
-                  </p>
-                ) : (
-                  <ul className="comment-list">
-                    {comments.map((entry) => (
-                      <li key={entry.id} className="comment-item">
+            <div className="coach-feed" aria-live="polite">
+              {isCommenting && (
+                <p className="coach-thinking">
+                  Analyzing move with Stockfish + AI Coach...
+                </p>
+              )}
+              {comments.length === 0 && !isCommenting ? (
+                <p className="coach-hint">
+                  Make a move as White to see live move grades and coaching.
+                </p>
+              ) : (
+                <ul className="comment-list">
+                  {comments.map((entry) => (
+                    <li key={entry.id} className="comment-item">
+                      <div className="comment-top">
                         <span className="comment-move">{entry.moveSan}</span>
-                        <span className="comment-text">{entry.text}</span>
+                        <span
+                          className={`quality-pill quality-${entry.quality}`}
+                        >
+                          {QUALITY_LABELS[entry.quality]}
+                        </span>
+                        <span className="comment-eval">{entry.evalLabel}</span>
+                        {entry.bestMoveSan && (
+                          <span className="comment-best">
+                            Best: {entry.bestMoveSan}
+                          </span>
+                        )}
                         {ttsStatus === 'ready' && (
                           <button
                             type="button"
@@ -650,12 +770,13 @@ function App() {
                             🔊
                           </button>
                         )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
+                      </div>
+                      <span className="comment-text">{entry.text}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
 
             <div className="tts-section">
               <div className="tts-header">

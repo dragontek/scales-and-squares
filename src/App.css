@@ -96,6 +96,7 @@
 .status-banner {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 0.6rem;
   padding: 0.7rem 0.95rem;
   border-radius: var(--radius);
@@ -103,6 +104,24 @@
   border: 1px solid var(--border);
   font-weight: 600;
   font-size: 0.95rem;
+}
+
+.status-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.eval-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.18rem 0.5rem;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  flex-shrink: 0;
 }
 
 .status-dot {
@@ -324,22 +343,100 @@
   gap: 0.55rem;
 }
 
+.model-select-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.model-select-row select {
+  flex: 1;
+  min-inline-size: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.32rem 0.5rem;
+  color: var(--text);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.model-select-row select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .comment-item {
   display: flex;
-  align-items: baseline;
-  gap: 0.55rem;
-  padding: 0.55rem 0.65rem;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.6rem 0.7rem;
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.55);
+  background: rgba(0, 0, 0, 0.22);
   border: 1px solid var(--border);
   font-size: 0.86rem;
+}
+
+.comment-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
 }
 
 .comment-move {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-weight: 700;
-  color: var(--accent);
+  color: var(--text);
   flex-shrink: 0;
+}
+
+.quality-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.quality-best {
+  background: rgba(129, 182, 76, 0.22);
+  color: #a3d96c;
+}
+
+.quality-good {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+
+.quality-inaccuracy {
+  background: rgba(245, 185, 66, 0.2);
+  color: #fcd34d;
+}
+
+.quality-mistake {
+  background: rgba(251, 146, 60, 0.22);
+  color: #fdba74;
+}
+
+.quality-blunder {
+  background: rgba(229, 83, 75, 0.25);
+  color: #fca5a5;
+}
+
+.comment-eval,
+.comment-best {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.comment-top .btn-speak {
+  margin-inline-start: auto;
 }
 
 .comment-text {
