@@ -1,0 +1,672 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Chess, type Color, type Square } from 'chess.js'
+import {
+  Chessboard,
+  type ChessboardOptions,
+  type PieceDropHandlerArgs,
+  type SquareHandlerArgs,
+} from 'react-chessboard'
+import { useStockfish } from './hooks/useStockfish'
+import { COACH_MODEL_ID, useLocalCoach } from './hooks/useLocalCoach'
+import { classicPieces } from './components/ClassicPieces'
+import './App.css'
+
+interface DifficultyPreset {
+  id: string
+  label: string
+  skillLevel: number
+  depth: number
+}
+
+const DIFFICULTIES: DifficultyPreset[] = [
+  { id: 'beginner', label: 'Beginner', skillLevel: 1, depth: 3 },
+  { id: 'casual', label: 'Casual', skillLevel: 5, depth: 6 },
+  { id: 'intermediate', label: 'Intermediate', skillLevel: 10, depth: 10 },
+  { id: 'advanced', label: 'Advanced', skillLevel: 15, depth: 12 },
+  { id: 'master', label: 'Master', skillLevel: 20, depth: 14 },
+]
+
+interface MovePair {
+  moveNumber: number
+  white: string
+  black?: string
+}
+
+interface GameStatus {
+  tone: 'neutral' | 'check' | 'win' | 'loss' | 'draw'
+  text: string
+  isGameOver: boolean
+}
+
+interface LegalTarget {
+  square: string
+  isCapture: boolean
+}
+
+interface GameSnapshot {
+  fen: string
+  turn: Color
+  history: string[]
+  lastMove: { from: string; to: string } | null
+  kingInCheckSquare: Square | null
+  inCheck: boolean
+  isCheckmate: boolean
+  isStalemate: boolean
+  isInsufficientMaterial: boolean
+  isThreefoldRepetition: boolean
+  isDrawByFiftyMoves: boolean
+  isDraw: boolean
+}
+
+function findKingSquare(game: Chess, color: Color): Square | null {
+  const board = game.board()
+  for (const row of board) {
+    for (const cell of row) {
+      if (cell && cell.type === 'k' && cell.color === color) {
+        return cell.square
+      }
+    }
+  }
+  return null
+}
+
+function createSnapshot(game: Chess): GameSnapshot {
+  const verboseHistory = game.history({ verbose: true })
+  const latest = verboseHistory[verboseHistory.length - 1]
+  const inCheck = game.inCheck()
+  const turn = game.turn()
+
+  return {
+    fen: game.fen(),
+    turn,
+    history: game.history(),
+    lastMove: latest ? { from: latest.from, to: latest.to } : null,
+    kingInCheckSquare: inCheck ? findKingSquare(game, turn) : null,
+    inCheck,
+    isCheckmate: game.isCheckmate(),
+    isStalemate: game.isStalemate(),
+    isInsufficientMaterial: game.isInsufficientMaterial(),
+    isThreefoldRepetition: game.isThreefoldRepetition(),
+    isDrawByFiftyMoves: game.isDrawByFiftyMoves(),
+    isDraw: game.isDraw(),
+  }
+}
+
+function getGameStatus(
+  snapshot: GameSnapshot,
+  isEngineThinking: boolean,
+): GameStatus {
+  if (snapshot.isCheckmate) {
+    const playerWon = snapshot.turn === 'b'
+    return {
+      tone: playerWon ? 'win' : 'loss',
+      text: playerWon ? 'Checkmate — You win!' : 'Checkmate — Stockfish wins',
+      isGameOver: true,
+    }
+  }
+  if (snapshot.isStalemate) {
+    return { tone: 'draw', text: 'Draw — Stalemate', isGameOver: true }
+  }
+  if (snapshot.isInsufficientMaterial) {
+    return {
+      tone: 'draw',
+      text: 'Draw — Insufficient material',
+      isGameOver: true,
+    }
+  }
+  if (snapshot.isThreefoldRepetition) {
+    return {
+      tone: 'draw',
+      text: 'Draw — Threefold repetition',
+      isGameOver: true,
+    }
+  }
+  if (snapshot.isDrawByFiftyMoves) {
+    return {
+      tone: 'draw',
+      text: 'Draw — 50-move rule',
+      isGameOver: true,
+    }
+  }
+  if (snapshot.isDraw) {
+    return { tone: 'draw', text: 'Draw', isGameOver: true }
+  }
+  if (snapshot.inCheck) {
+    return {
+      tone: 'check',
+      text:
+        snapshot.turn === 'w'
+          ? 'Check — Your turn (White)'
+          : 'Check — Stockfish is thinking...',
+      isGameOver: false,
+    }
+  }
+  if (isEngineThinking || snapshot.turn === 'b') {
+    return {
+      tone: 'neutral',
+      text: 'Stockfish is thinking...',
+      isGameOver: false,
+    }
+  }
+  return {
+    tone: 'neutral',
+    text: 'Your turn (White)',
+    isGameOver: false,
+  }
+}
+
+const INITIAL_SNAPSHOT: GameSnapshot = createSnapshot(new Chess())
+
+function App() {
+  // Keep Chess instance in a ref to preserve full move history, undo, and repetition state
+  const gameRef = useRef<Chess>(new Chess())
+  const gameSessionRef = useRef(0)
+
+  const [snapshot, setSnapshot] = useState<GameSnapshot>(INITIAL_SNAPSHOT)
+  const [selectedSquare, setSelectedSquare] = useState<Square | null>(null)
+  const [legalTargets, setLegalTargets] = useState<LegalTarget[]>([])
+  const [difficultyId, setDifficultyId] = useState<string>('casual')
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  )
+
+  const difficulty = useMemo(
+    () => DIFFICULTIES.find((d) => d.id === difficultyId) ?? DIFFICULTIES[1],
+    [difficultyId],
+  )
+
+  const {
+    isReady: isEngineReady,
+    isThinking: isEngineThinking,
+    error: engineError,
+    askForMove,
+    stopThinking,
+  } = useStockfish()
+
+  const {
+    status: coachStatus,
+    progress: coachProgress,
+    progressText: coachProgressText,
+    error: coachError,
+    isCommenting,
+    comments,
+    supportsWebGPU,
+    loadCoach,
+    unloadCoach,
+    commentOnMove,
+    clearComments,
+  } = useLocalCoach()
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true)
+    const handleOffline = () => setIsOnline(false)
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
+  }, [])
+
+  const syncFromGame = useCallback(() => {
+    setSnapshot(createSnapshot(gameRef.current))
+  }, [])
+
+  const clearSelection = useCallback(() => {
+    setSelectedSquare(null)
+    setLegalTargets([])
+  }, [])
+
+  const triggerEngineReply = useCallback(async () => {
+    const game = gameRef.current
+    if (game.isGameOver() || game.turn() !== 'b') return
+
+    const session = gameSessionRef.current
+    const currentFen = game.fen()
+    const bestMoveUci = await askForMove(
+      currentFen,
+      difficulty.skillLevel,
+      difficulty.depth,
+    )
+
+    if (!bestMoveUci || session !== gameSessionRef.current) return
+    if (game.turn() !== 'b' || game.isGameOver()) return
+
+    const from = bestMoveUci.slice(0, 2)
+    const to = bestMoveUci.slice(2, 4)
+    const promotion = bestMoveUci.length > 4 ? bestMoveUci[4] : undefined
+
+    try {
+      const move = game.move({ from, to, promotion })
+      if (move) {
+        syncFromGame()
+      }
+    } catch {
+      // Ignore invalid engine reply if board state changed concurrently
+    }
+  }, [askForMove, difficulty.depth, difficulty.skillLevel, syncFromGame])
+
+  const attemptPlayerMove = useCallback(
+    (from: string, to: string): boolean => {
+      const game = gameRef.current
+      if (game.isGameOver() || game.turn() !== 'w' || isEngineThinking) {
+        return false
+      }
+
+      try {
+        const move = game.move({ from, to, promotion: 'q' })
+        if (!move) return false
+
+        clearSelection()
+        syncFromGame()
+
+        if (coachStatus === 'ready') {
+          void commentOnMove(move.san, game.fen(), 'White')
+        }
+
+        if (!game.isGameOver()) {
+          void triggerEngineReply()
+        }
+
+        return true
+      } catch {
+        return false
+      }
+    },
+    [
+      clearSelection,
+      coachStatus,
+      commentOnMove,
+      isEngineThinking,
+      syncFromGame,
+      triggerEngineReply,
+    ],
+  )
+
+  const handlePieceDrop = useCallback(
+    ({ sourceSquare, targetSquare }: PieceDropHandlerArgs): boolean => {
+      if (!targetSquare || sourceSquare === targetSquare) return false
+      return attemptPlayerMove(sourceSquare, targetSquare)
+    },
+    [attemptPlayerMove],
+  )
+
+  const handleSquareClick = useCallback(
+    ({ square }: SquareHandlerArgs) => {
+      const game = gameRef.current
+      if (game.isGameOver() || game.turn() !== 'w' || isEngineThinking) {
+        return
+      }
+
+      const typedSquare = square as Square
+
+      if (selectedSquare) {
+        if (selectedSquare === typedSquare) {
+          clearSelection()
+          return
+        }
+        const moved = attemptPlayerMove(selectedSquare, typedSquare)
+        if (moved) return
+      }
+
+      const piece = game.get(typedSquare)
+      if (piece && piece.color === 'w') {
+        const moves = game.moves({ square: typedSquare, verbose: true })
+        setSelectedSquare(typedSquare)
+        setLegalTargets(
+          moves.map((m) => ({
+            square: m.to,
+            isCapture: Boolean(game.get(m.to)),
+          })),
+        )
+      } else {
+        clearSelection()
+      }
+    },
+    [attemptPlayerMove, clearSelection, isEngineThinking, selectedSquare],
+  )
+
+  const handleUndo = useCallback(() => {
+    const game = gameRef.current
+    if (game.history().length === 0) return
+
+    gameSessionRef.current += 1
+    stopThinking()
+    clearSelection()
+
+    if (game.turn() === 'b') {
+      // Engine hasn't replied yet; undo player's move only
+      game.undo()
+    } else {
+      // Pop both engine reply and player move
+      game.undo()
+      game.undo()
+    }
+
+    syncFromGame()
+  }, [clearSelection, stopThinking, syncFromGame])
+
+  const handleNewGame = useCallback(() => {
+    gameSessionRef.current += 1
+    stopThinking()
+    gameRef.current.reset()
+    clearSelection()
+    clearComments()
+    syncFromGame()
+  }, [clearComments, clearSelection, stopThinking, syncFromGame])
+
+  const status = getGameStatus(snapshot, isEngineThinking)
+
+  const movePairs = useMemo<MovePair[]>(() => {
+    const pairs: MovePair[] = []
+    for (let i = 0; i < snapshot.history.length; i += 2) {
+      pairs.push({
+        moveNumber: i / 2 + 1,
+        white: snapshot.history[i],
+        black: snapshot.history[i + 1],
+      })
+    }
+    return pairs
+  }, [snapshot.history])
+
+  const squareStyles = useMemo<Record<string, React.CSSProperties>>(() => {
+    const styles: Record<string, React.CSSProperties> = {}
+
+    if (snapshot.lastMove) {
+      styles[snapshot.lastMove.from] = {
+        backgroundColor: 'rgba(246, 246, 105, 0.58)',
+      }
+      styles[snapshot.lastMove.to] = {
+        backgroundColor: 'rgba(186, 202, 43, 0.65)',
+      }
+    }
+
+    if (selectedSquare) {
+      styles[selectedSquare] = {
+        backgroundColor: 'rgba(246, 246, 105, 0.72)',
+      }
+
+      for (const target of legalTargets) {
+        styles[target.square] = {
+          ...styles[target.square],
+          background: target.isCapture
+            ? 'radial-gradient(circle, transparent 54%, rgba(0, 0, 0, 0.18) 56%, rgba(0, 0, 0, 0.18) 68%, transparent 70%)'
+            : 'radial-gradient(circle, rgba(0, 0, 0, 0.18) 22%, transparent 24%)',
+        }
+      }
+    }
+
+    if (snapshot.kingInCheckSquare) {
+      styles[snapshot.kingInCheckSquare] = {
+        background:
+          'radial-gradient(circle, rgba(239, 68, 68, 0.85) 0%, rgba(239, 68, 68, 0.35) 75%)',
+      }
+    }
+
+    return styles
+  }, [
+    legalTargets,
+    selectedSquare,
+    snapshot.kingInCheckSquare,
+    snapshot.lastMove,
+  ])
+
+  const canPlayerMove =
+    isEngineReady &&
+    !isEngineThinking &&
+    !status.isGameOver &&
+    snapshot.turn === 'w'
+
+  const boardOptions = useMemo<ChessboardOptions>(
+    () => ({
+      id: 'offline-chess-board',
+      position: snapshot.fen,
+      onPieceDrop: handlePieceDrop,
+      onSquareClick: handleSquareClick,
+      allowDragging: canPlayerMove,
+      boardOrientation: 'white',
+      animationDurationInMs: 180,
+      pieces: classicPieces,
+      squareStyles,
+      darkSquareStyle: { backgroundColor: '#769656' },
+      lightSquareStyle: { backgroundColor: '#eeeed2' },
+      darkSquareNotationStyle: { color: '#eeeed2', fontWeight: 700 },
+      lightSquareNotationStyle: { color: '#769656', fontWeight: 700 },
+      boardStyle: {
+        borderRadius: '6px',
+        boxShadow: '0 16px 40px rgba(0, 0, 0, 0.45)',
+      },
+    }),
+    [
+      canPlayerMove,
+      handlePieceDrop,
+      handleSquareClick,
+      snapshot.fen,
+      squareStyles,
+    ],
+  )
+
+  return (
+    <div className="app-shell">
+      <header className="app-header">
+        <div className="brand">
+          <img
+            src={`${import.meta.env.BASE_URL}favicon.svg`}
+            alt=""
+            width={36}
+            height={36}
+            className="brand-icon"
+          />
+          <div>
+            <h1>Chess PWA</h1>
+            <p className="subtitle">Offline Stockfish WASM + Local AI Coach</p>
+          </div>
+        </div>
+
+        <div className="header-badges" aria-label="Engine and network status">
+          <span
+            className={`pill ${isEngineReady ? 'pill-ok' : 'pill-warn'}`}
+          >
+            {engineError
+              ? 'Engine error'
+              : isEngineReady
+                ? 'Stockfish Ready'
+                : 'Loading Engine...'}
+          </span>
+          <span className={`pill ${isOnline ? 'pill-muted' : 'pill-offline'}`}>
+            {isOnline ? 'Online' : 'Offline Mode'}
+          </span>
+        </div>
+      </header>
+
+      <main className="workspace">
+        <section className="board-column" aria-label="Chessboard">
+          <div
+            className={`status-banner status-${status.tone}`}
+            role="status"
+            aria-live="polite"
+          >
+            <span className="status-dot" aria-hidden="true" />
+            <span>{status.text}</span>
+          </div>
+
+          {engineError && (
+            <div className="alert-error" role="alert">
+              {engineError}
+            </div>
+          )}
+
+          <div className="board-frame">
+            <Chessboard options={boardOptions} />
+          </div>
+
+          <div className="controls-bar">
+            <label className="difficulty-control">
+              <span>Difficulty</span>
+              <select
+                value={difficultyId}
+                onChange={(e) => setDifficultyId(e.target.value)}
+                disabled={isEngineThinking}
+              >
+                {DIFFICULTIES.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.label} (Lv {preset.skillLevel} / D{preset.depth})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="action-buttons">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleUndo}
+                disabled={snapshot.history.length === 0}
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleNewGame}
+              >
+                New Game
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <aside className="side-column">
+          <section className="panel coach-panel" aria-labelledby="coach-heading">
+            <div className="panel-header">
+              <div>
+                <h2 id="coach-heading">Local AI Coach</h2>
+                <p className="panel-meta">
+                  On-device WebGPU ({COACH_MODEL_ID})
+                </p>
+              </div>
+
+              {coachStatus === 'ready' ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => void unloadCoach()}
+                >
+                  Unload
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-accent btn-sm"
+                  onClick={() => void loadCoach()}
+                  disabled={coachStatus === 'loading'}
+                >
+                  {coachStatus === 'loading'
+                    ? 'Loading...'
+                    : 'Load Local AI Coach'}
+                </button>
+              )}
+            </div>
+
+            {coachStatus === 'idle' && (
+              <p className="coach-hint">
+                Optional: downloads ~0.9 GB quantized weights once into browser
+                cache for private, 1-sentence move commentary. Stockfish always
+                handles the chess moves.
+                {!supportsWebGPU &&
+                  ' (Note: WebGPU was not detected in this browser.)'}
+              </p>
+            )}
+
+            {coachStatus === 'loading' && (
+              <div className="coach-progress" aria-live="polite">
+                <progress max={1} value={coachProgress} />
+                <span>
+                  {Math.round(coachProgress * 100)}% —{' '}
+                  {coachProgressText || 'Initializing WebLLM...'}
+                </span>
+              </div>
+            )}
+
+            {coachError && (
+              <div className="alert-error" role="alert">
+                {coachError}
+              </div>
+            )}
+
+            {coachStatus === 'ready' && (
+              <div className="coach-feed" aria-live="polite">
+                {isCommenting && (
+                  <p className="coach-thinking">Analyzing your move...</p>
+                )}
+                {comments.length === 0 && !isCommenting ? (
+                  <p className="coach-hint">
+                    Coach is active. Make a move as White to get live
+                    commentary.
+                  </p>
+                ) : (
+                  <ul className="comment-list">
+                    {comments.map((entry) => (
+                      <li key={entry.id} className="comment-item">
+                        <span className="comment-move">{entry.moveSan}</span>
+                        <span className="comment-text">{entry.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </section>
+
+          <section
+            className="panel history-panel"
+            aria-labelledby="move-history-caption"
+          >
+            <div className="panel-header">
+              <h2 id="move-history-caption">Move History</h2>
+              <span className="panel-meta">
+                {snapshot.history.length} plies
+              </span>
+            </div>
+
+            <div
+              tabIndex={0}
+              role="region"
+              aria-labelledby="move-history-caption"
+              className="table-wrapper"
+            >
+              <table className="move-table">
+                <thead>
+                  <tr>
+                    <th scope="col">#</th>
+                    <th scope="col">White</th>
+                    <th scope="col">Black</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {movePairs.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="empty-history">
+                        No moves yet. Drag or tap a White piece to begin.
+                      </td>
+                    </tr>
+                  ) : (
+                    movePairs.map((pair) => (
+                      <tr key={pair.moveNumber}>
+                        <th scope="row">{pair.moveNumber}.</th>
+                        <td>{pair.white}</td>
+                        <td>{pair.black ?? '—'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </aside>
+      </main>
+    </div>
+  )
+}
+
+export default App
