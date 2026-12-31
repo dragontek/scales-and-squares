@@ -46,4 +46,9 @@ jobs:
             --key "$APPWRITE_API_KEY"
 
       - name: Push chess-api function
-        run: npx -y appwrite-cli@latest push functions --all --force
+        run: |
+          output=$(npx -y appwrite-cli@latest push functions --all --force 2>&1)
+          echo "$output"
+          if echo "$output" | grep -q "No functions were pushed"; then
+            exit 1
+          fi

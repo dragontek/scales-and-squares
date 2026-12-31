@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 const require = createRequire(
   new URL('../functions/chess-api/package.json', import.meta.url),
 )
-const { Client, TablesDB } = require('node-appwrite')
+const { Client, Functions, TablesDB } = require('node-appwrite')
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '..')
@@ -31,6 +31,7 @@ const client = new Client()
   .setKey(apiKey)
 
 const tablesDB = new TablesDB(client)
+const functions = new Functions(client)
 
 function isAlreadyExists(err) {
   return err?.code === 409 || String(err?.type || '').includes('already_exists')
@@ -172,3 +173,32 @@ for (const table of config.tables || []) {
 }
 
 console.log('✓ All TablesDB databases, tables, columns, and indexes synced.')
+
+// Auto-detect the latest supported Node.js function runtime on this Appwrite instance
+try {
+  const { runtimes } = await functions.listRuntimes()
+  const nodeRuntimes = (runtimes || [])
+    .filter((r) => r.$id.startsWith('node-'))
+    .sort((a, b) =>
+      b.$id.localeCompare(a.$id, undefined, { numeric: true }),
+    )
+  if (nodeRuntimes.length > 0) {
+    const chosen = nodeRuntimes[0].$id
+    console.log(
+      `Available Node runtimes: ${nodeRuntimes.map((r) => r.$id).join(', ')} -> using ${chosen}`,
+    )
+    if (Array.isArray(config.functions)) {
+      for (const fn of config.functions) {
+        if (String(fn.runtime || '').startsWith('node-')) {
+          fn.runtime = chosen
+        }
+      }
+      fs.writeFileSync(
+        path.join(rootDir, 'appwrite.config.json'),
+        `${JSON.stringify(config, null, 2)}\n`,
+      )
+    }
+  }
+} catch (err) {
+  console.warn('Could not list function runtimes:', err?.message || err)
+}
