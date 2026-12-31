@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { InitProgressReport, MLCEngineInterface } from '@mlc-ai/web-llm'
 import type { MoveAnalysis, MoveQuality } from '../utils/chessAnalysis'
+import { callChessApi, isAppwriteConfigured } from '../lib/appwrite'
 
 export interface CoachModelOption {
   id: string
   label: string
 }
+
+export type CoachEngineMode = 'local' | 'online'
 
 export const COACH_MODELS: CoachModelOption[] = [
   {
@@ -31,7 +34,7 @@ export interface CoachComment {
   evalLabel: string
   bestMoveSan: string | null
   text: string
-  source: 'llm' | 'stockfish'
+  source: 'llm' | 'online' | 'stockfish'
 }
 
 function buildGroundedPrompt(
@@ -79,6 +82,7 @@ export function useLocalCoach() {
   const requestIdRef = useRef(0)
   const recentTextsRef = useRef<string[]>([])
 
+  const [engineMode, setEngineMode] = useState<CoachEngineMode>('local')
   const [modelId, setModelId] = useState<string>(COACH_MODELS[0].id)
   const [status, setStatus] = useState<CoachStatus>('idle')
   const [progress, setProgress] = useState(0)
@@ -184,12 +188,77 @@ export function useLocalCoach() {
   }, [])
 
   const commentOnMove = useCallback(
-    async (analysis: MoveAnalysis): Promise<string | null> => {
+    async (
+      analysis: MoveAnalysis,
+      options?: { onlineAllowed?: boolean },
+    ): Promise<string | null> => {
       const currentRequestId = ++requestIdRef.current
       const entryId = `${Date.now()}-${currentRequestId}`
+      const userPrompt = buildGroundedPrompt(
+        analysis,
+        recentTextsRef.current.slice(0, 3),
+      )
+
+      // Online AI Coach mode (uses Appwrite function when Online Mode is active)
+      if (
+        engineMode === 'online' &&
+        options?.onlineAllowed &&
+        isAppwriteConfigured
+      ) {
+        setIsCommenting(true)
+        setError(null)
+        try {
+          const { comment } = await callChessApi<{ comment?: string }>({
+            action: 'online-coach',
+            prompt: userPrompt,
+          })
+          if (currentRequestId !== requestIdRef.current) return null
+          const text = comment?.trim() || analysis.fallbackSummary
+          recentTextsRef.current = [text, ...recentTextsRef.current.slice(0, 4)]
+          setComments((prev) => [
+            {
+              id: entryId,
+              moveSan: analysis.moveSan,
+              quality: analysis.quality,
+              evalLabel: analysis.evalLabel,
+              bestMoveSan: analysis.bestMoveSan,
+              text,
+              source: comment?.trim() ? 'online' : 'stockfish',
+            },
+            ...prev.slice(0, 19),
+          ])
+          return text
+        } catch (err) {
+          if (currentRequestId === requestIdRef.current) {
+            setError(
+              err instanceof Error
+                ? err.message
+                : 'Online AI Coach unavailable; using Stockfish analysis.',
+            )
+            setComments((prev) => [
+              {
+                id: entryId,
+                moveSan: analysis.moveSan,
+                quality: analysis.quality,
+                evalLabel: analysis.evalLabel,
+                bestMoveSan: analysis.bestMoveSan,
+                text: analysis.fallbackSummary,
+                source: 'stockfish',
+              },
+              ...prev.slice(0, 19),
+            ])
+          }
+          return analysis.fallbackSummary
+        } finally {
+          if (currentRequestId === requestIdRef.current) {
+            setIsCommenting(false)
+          }
+        }
+      }
+
       const engine = engineRef.current
 
-      // Always record Stockfish's grounded verdict right away if LLM isn't loaded
+      // Always record Stockfish's grounded verdict right away if local LLM isn't loaded
       if (!engine || status !== 'ready') {
         setComments((prev) => [
           {
@@ -209,11 +278,6 @@ export function useLocalCoach() {
       setIsCommenting(true)
 
       try {
-        const userPrompt = buildGroundedPrompt(
-          analysis,
-          recentTextsRef.current.slice(0, 3),
-        )
-
         const reply = await engine.chat.completions.create({
           messages: [
             {
@@ -237,7 +301,8 @@ export function useLocalCoach() {
         }
 
         const raw = reply.choices[0]?.message?.content?.trim() ?? ''
-        const text = raw.replace(/^["']|["']$/g, '').trim() || analysis.fallbackSummary
+        const text =
+          raw.replace(/^["']|["']$/g, '').trim() || analysis.fallbackSummary
 
         recentTextsRef.current = [text, ...recentTextsRef.current.slice(0, 4)]
 
@@ -267,10 +332,12 @@ export function useLocalCoach() {
         }
       }
     },
-    [status],
+    [engineMode, status],
   )
 
   return {
+    engineMode,
+    setEngineMode,
     modelId,
     setModelId,
     status,
