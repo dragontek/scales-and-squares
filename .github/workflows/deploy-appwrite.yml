@@ -1,0 +1,42 @@
+name: Deploy Appwrite Backend
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy-appwrite:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify secret is configured
+        env:
+          APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
+        run: |
+          if [ -z "$APPWRITE_API_KEY" ]; then
+            echo "Error: APPWRITE_API_KEY repository secret is not set."
+            exit 1
+          fi
+
+      - name: Configure Appwrite CLI
+        env:
+          APPWRITE_ENDPOINT: ${{ vars.VITE_APPWRITE_ENDPOINT }}
+          APPWRITE_PROJECT_ID: ${{ vars.VITE_APPWRITE_PROJECT_ID }}
+          APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
+        run: |
+          npx -y appwrite-cli@latest client \
+            --endpoint "$APPWRITE_ENDPOINT" \
+            --project-id "$APPWRITE_PROJECT_ID" \
+            --key "$APPWRITE_API_KEY"
+
+      - name: Push database collections
+        run: npx -y appwrite-cli@latest push collections --all --force
+
+      - name: Push chess-api function
+        run: npx -y appwrite-cli@latest push functions --all --force
