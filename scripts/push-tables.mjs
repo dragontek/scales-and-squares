@@ -176,17 +176,19 @@ console.log('✓ All TablesDB databases, tables, columns, and indexes synced.')
 
 // Auto-detect the latest supported Node.js function runtime on this Appwrite instance
 try {
-  const { runtimes } = await functions.listRuntimes()
-  const nodeRuntimes = (runtimes || [])
-    .filter((r) => r.$id.startsWith('node-'))
+  const res = await functions.listRuntimes()
+  const runtimes = res.runtimes || []
+  console.log(
+    `Server runtimes: ${runtimes.map((r) => r.$id).join(', ') || '(none)'}`,
+  )
+  const nodeRuntimes = runtimes
+    .filter((r) => String(r.$id || '').startsWith('node-'))
     .sort((a, b) =>
       b.$id.localeCompare(a.$id, undefined, { numeric: true }),
     )
   if (nodeRuntimes.length > 0) {
     const chosen = nodeRuntimes[0].$id
-    console.log(
-      `Available Node runtimes: ${nodeRuntimes.map((r) => r.$id).join(', ')} -> using ${chosen}`,
-    )
+    console.log(`Selected Node runtime: ${chosen}`)
     if (Array.isArray(config.functions)) {
       for (const fn of config.functions) {
         if (String(fn.runtime || '').startsWith('node-')) {

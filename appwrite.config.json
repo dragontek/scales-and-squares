@@ -116,7 +116,7 @@
     {
       "$id": "chess-api",
       "name": "Chess API",
-      "runtime": "node-22",
+      "runtime": "node-22.0",
       "execute": ["users"],
       "events": [],
       "schedule": "",
