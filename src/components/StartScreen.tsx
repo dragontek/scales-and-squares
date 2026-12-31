@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { LeaderboardPanel } from './LeaderboardPanel'
+import { InstallBanner } from './InstallBanner'
 
 interface StartScreenProps {
   hasActiveGame: boolean
@@ -32,6 +33,11 @@ interface StartScreenProps {
   onJoinRoom: (code: string) => void
   onStartQuickMatch: () => void
   onCancelQuickMatch: () => void
+  canPromptInstall: boolean
+  showIosHint: boolean
+  installDismissed: boolean
+  onPromptInstall: () => void
+  onDismissInstall: () => void
 }
 
 export function StartScreen({
@@ -65,6 +71,11 @@ export function StartScreen({
   onJoinRoom,
   onStartQuickMatch,
   onCancelQuickMatch,
+  canPromptInstall,
+  showIosHint,
+  installDismissed,
+  onPromptInstall,
+  onDismissInstall,
 }: StartScreenProps) {
   const [showFindGame, setShowFindGame] = useState(Boolean(initialRoomCode))
   const [showAuthForm, setShowAuthForm] = useState(false)
@@ -150,6 +161,14 @@ export function StartScreen({
           )}
         </div>
       </div>
+
+      <InstallBanner
+        canPromptInstall={canPromptInstall}
+        showIosHint={showIosHint}
+        dismissed={installDismissed}
+        onInstall={onPromptInstall}
+        onDismiss={onDismissInstall}
+      />
 
       {effectiveOnline && (showAuthForm || isSignedIn) && (
         <section className="account-card" aria-label="Account">

@@ -53,6 +53,9 @@ interface SettingsDrawerProps {
   onLoadTTS: () => void
   onUnloadTTS: () => void
   onStopSpeaking: () => void
+  canPromptInstall: boolean
+  isInstalled: boolean
+  onPromptInstall: () => void
 }
 
 export function SettingsDrawer({
@@ -91,6 +94,9 @@ export function SettingsDrawer({
   onLoadTTS,
   onUnloadTTS,
   onStopSpeaking,
+  canPromptInstall,
+  isInstalled,
+  onPromptInstall,
 }: SettingsDrawerProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const scrollerRef = useRef<HTMLDivElement | null>(null)
@@ -282,6 +288,16 @@ export function SettingsDrawer({
                   onChange={(e) => onShowNotationChange(e.target.checked)}
                 />
               </label>
+
+              {canPromptInstall && !isInstalled && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={onPromptInstall}
+                >
+                  Install Chess PWA
+                </button>
+              )}
             </section>
 
             <section className="drawer-section">

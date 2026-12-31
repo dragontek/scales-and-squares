@@ -11,6 +11,7 @@ import { useLocalCoach } from './hooks/useLocalCoach'
 import { useKokoroTTS } from './hooks/useKokoroTTS'
 import { useAppwriteAuth } from './hooks/useAppwriteAuth'
 import { useMultiplayerGame } from './hooks/useMultiplayerGame'
+import { useInstallPrompt } from './hooks/useInstallPrompt'
 import { classicPieces } from './components/ClassicPieces'
 import { SplashScreen } from './components/SplashScreen'
 import { StartScreen } from './components/StartScreen'
@@ -281,6 +282,15 @@ function App() {
     () => DIFFICULTIES.find((d) => d.id === difficultyId) ?? DIFFICULTIES[1],
     [difficultyId],
   )
+
+  const {
+    canPromptInstall,
+    showIosHint,
+    isInstalled,
+    dismissed: installDismissed,
+    promptInstall,
+    dismiss: dismissInstall,
+  } = useInstallPrompt()
 
   const {
     isReady: isEngineReady,
@@ -953,6 +963,9 @@ function App() {
         onLoadTTS={loadTTS}
         onUnloadTTS={unloadTTS}
         onStopSpeaking={stopSpeaking}
+        canPromptInstall={canPromptInstall}
+        isInstalled={isInstalled}
+        onPromptInstall={() => void promptInstall()}
       />
 
       <ShareRoomModal
@@ -1003,6 +1016,11 @@ function App() {
           onJoinRoom={(code) => void handleJoinRoom(code)}
           onStartQuickMatch={() => void handleStartQuickMatch()}
           onCancelQuickMatch={() => void cancelQuickMatch()}
+          canPromptInstall={canPromptInstall}
+          showIosHint={showIosHint}
+          installDismissed={installDismissed}
+          onPromptInstall={() => void promptInstall()}
+          onDismissInstall={dismissInstall}
         />
       ) : (
         <div className="app-shell">
