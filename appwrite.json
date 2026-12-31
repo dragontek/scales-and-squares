@@ -1,5 +1,6 @@
 {
-  "projectId": "",
+  "projectId": "6b36ad07002beefc5c2e",
+  "endpoint": "https://dragontek.io/v1",
   "projectName": "Chess PWA",
   "databases": [
     {
