@@ -43,6 +43,15 @@ function computeElo(ratingA, ratingB, scoreA, kFactor = 32) {
   }
 }
 
+function parseSpectators(raw) {
+  try {
+    const parsed = JSON.parse(raw || '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
 async function getOrCreateProfile(tablesDB, userId, requestedName) {
   try {
     const existing = await tablesDB.getRow({
@@ -249,6 +258,7 @@ export default async ({ req, res, error }) => {
           blackName: null,
           fen: chess.fen(),
           movesJson: JSON.stringify([]),
+          spectatorsJson: JSON.stringify([]),
           turn: 'w',
           winner: 'none',
           endReason: 'none',
@@ -279,10 +289,7 @@ export default async ({ req, res, error }) => {
 
       const game = found.rows[0]
       if (game.whiteId === userId || game.blackId === userId) {
-        return res.json({ game })
-      }
-      if (game.status !== 'waiting' || game.blackId) {
-        return res.json({ error: 'This room is already full.' }, 409)
+        return res.json({ game, role: game.whiteId === userId ? 'white' : 'black' })
       }
 
       const profile = await getOrCreateProfile(
@@ -291,14 +298,126 @@ export default async ({ req, res, error }) => {
         body.displayName,
       )
 
+      // Open seat -> join as Black and start the game
+      if (game.status === 'waiting' && !game.blackId) {
+        const spectators = parseSpectators(game.spectatorsJson).filter(
+          (s) => s.id !== userId,
+        )
+        const updated = await tablesDB.updateRow({
+          databaseId: DB_ID,
+          tableId: GAMES,
+          rowId: game.$id,
+          data: {
+            blackId: userId,
+            blackName: profile.displayName,
+            spectatorsJson: JSON.stringify(spectators),
+            status: 'active',
+            lastMoveAt: new Date().toISOString(),
+          },
+        })
+        return res.json({ game: updated, role: 'black' })
+      }
+
+      // Room already has 2 players -> join as Spectator
+      const spectators = parseSpectators(game.spectatorsJson)
+      const existingIndex = spectators.findIndex((s) => s.id === userId)
+      if (existingIndex >= 0) {
+        spectators[existingIndex] = { id: userId, name: profile.displayName }
+      } else {
+        spectators.push({ id: userId, name: profile.displayName })
+      }
+
       const updated = await tablesDB.updateRow({
         databaseId: DB_ID,
         tableId: GAMES,
         rowId: game.$id,
         data: {
-          blackId: userId,
-          blackName: profile.displayName,
+          spectatorsJson: JSON.stringify(spectators.slice(-30)),
+        },
+      })
+
+      return res.json({ game: updated, role: 'spectator' })
+    }
+
+    if (action === 'challenge-winner') {
+      const { gameId } = body
+      if (!gameId) {
+        return res.json({ error: 'gameId is required.' }, 400)
+      }
+
+      const game = await tablesDB.getRow({
+        databaseId: DB_ID,
+        tableId: GAMES,
+        rowId: gameId,
+      })
+
+      if (game.status !== 'completed') {
+        return res.json(
+          { error: 'You can challenge once the current game finishes.' },
+          409,
+        )
+      }
+
+      const profile = await getOrCreateProfile(
+        tablesDB,
+        userId,
+        body.displayName,
+      )
+
+      // Keep the winner on the board as White; challenger plays Black.
+      // On a draw (or if winner clicks rematch), rotate cleanly.
+      const prevWhite = { id: game.whiteId, name: game.whiteName }
+      const prevBlack = {
+        id: game.blackId,
+        name: game.blackName || 'Player',
+      }
+
+      const champion =
+        game.winner === 'black' && prevBlack.id ? prevBlack : prevWhite
+      const runnerUp = champion.id === prevWhite.id ? prevBlack : prevWhite
+
+      let nextWhite
+      let nextBlack
+      let spectators = parseSpectators(game.spectatorsJson)
+
+      if (userId === champion.id) {
+        // Champion requested a rematch against the previous opponent
+        if (!runnerUp.id) {
+          return res.json({ error: 'No opponent available for rematch.' }, 400)
+        }
+        nextWhite = runnerUp
+        nextBlack = champion
+      } else {
+        // Spectator or previous runner-up challenges the winner
+        nextWhite = champion
+        nextBlack = { id: userId, name: profile.displayName }
+
+        // Remove new challenger from spectators; move displaced runner-up to spectators
+        spectators = spectators.filter(
+          (s) => s.id !== nextWhite.id && s.id !== nextBlack.id,
+        )
+        if (runnerUp.id && runnerUp.id !== userId) {
+          spectators.push(runnerUp)
+        }
+      }
+
+      const chess = new Chess()
+      const updated = await tablesDB.updateRow({
+        databaseId: DB_ID,
+        tableId: GAMES,
+        rowId: gameId,
+        data: {
           status: 'active',
+          whiteId: nextWhite.id,
+          whiteName: nextWhite.name,
+          blackId: nextBlack.id,
+          blackName: nextBlack.name,
+          spectatorsJson: JSON.stringify(spectators.slice(-30)),
+          fen: chess.fen(),
+          movesJson: JSON.stringify([]),
+          turn: 'w',
+          winner: 'none',
+          endReason: 'none',
           lastMoveAt: new Date().toISOString(),
         },
       })

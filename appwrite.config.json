@@ -50,6 +50,7 @@
         { "key": "blackName", "type": "varchar", "size": 32, "required": false },
         { "key": "fen", "type": "varchar", "size": 120, "required": true },
         { "key": "movesJson", "type": "text", "required": true },
+        { "key": "spectatorsJson", "type": "text", "required": false },
         { "key": "turn", "type": "varchar", "size": 2, "required": true },
         { "key": "winner", "type": "varchar", "size": 10, "required": true },
         { "key": "endReason", "type": "varchar", "size": 32, "required": true },
