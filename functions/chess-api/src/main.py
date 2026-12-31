@@ -64,37 +64,61 @@ def compute_elo(rating_a, rating_b, score_a, k_factor=32):
     return next_a, next_b
 
 
+_RESOLVED_ENDPOINT = None
+
+
 class TablesClient:
-    def __init__(self, endpoint, project_id, api_key):
-        self.endpoint = endpoint.rstrip("/")
+    def __init__(self, endpoints, project_id, api_key):
+        self.endpoints = [e.rstrip("/") for e in endpoints if e]
         self.project_id = project_id
         self.api_key = api_key
 
     def _request(self, method, path, payload=None, query_params=None):
-        url = f"{self.endpoint}{path}"
-        if query_params:
-            qs = urllib.parse.urlencode(query_params, doseq=True)
-            url = f"{url}?{qs}"
+        global _RESOLVED_ENDPOINT
 
-        data = json.dumps(payload).encode("utf-8") if payload is not None else None
-        req = urllib.request.Request(
-            url,
-            data=data,
-            method=method,
-            headers={
-                "Content-Type": "application/json",
-                "User-Agent": "ScalesAndSquares-Appwrite/1.0",
-                "X-Appwrite-Project": self.project_id,
-                "X-Appwrite-Key": self.api_key,
-            },
+        candidates = (
+            [_RESOLVED_ENDPOINT]
+            if _RESOLVED_ENDPOINT
+            else self.endpoints
         )
-        try:
-            with urllib.request.urlopen(req, timeout=12) as resp:
-                raw = resp.read().decode("utf-8")
-                return json.loads(raw) if raw else {}
-        except urllib.error.HTTPError as exc:
-            err_body = exc.read().decode("utf-8", errors="ignore")
-            raise RuntimeError(f"HTTP {exc.code}: {err_body}") from exc
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        qs = urllib.parse.urlencode(query_params, doseq=True) if query_params else ""
+        last_conn_err = None
+        tried = []
+
+        for base in candidates:
+            url = f"{base}{path}"
+            if qs:
+                url = f"{url}?{qs}"
+            req = urllib.request.Request(
+                url,
+                data=data,
+                method=method,
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": "ScalesAndSquares-Appwrite/1.0",
+                    "X-Appwrite-Project": self.project_id,
+                    "X-Appwrite-Key": self.api_key,
+                },
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    _RESOLVED_ENDPOINT = base
+                    raw = resp.read().decode("utf-8")
+                    return json.loads(raw) if raw else {}
+            except urllib.error.HTTPError as exc:
+                # Server responded with HTTP status -> endpoint is reachable!
+                _RESOLVED_ENDPOINT = base
+                err_body = exc.read().decode("utf-8", errors="ignore")
+                raise RuntimeError(f"HTTP {exc.code}: {err_body}") from exc
+            except urllib.error.URLError as exc:
+                tried.append(f"{base} ({exc.reason})")
+                last_conn_err = exc
+                continue
+
+        raise RuntimeError(
+            f"Could not reach Appwrite API. Tried: {'; '.join(tried)}"
+        ) from last_conn_err
 
     def get_row(self, table_id, row_id):
         return self._request(
@@ -270,18 +294,22 @@ def main(context):
         return context.res.json({"error": "Authentication required."}, 401)
 
     raw_endpoint = os.environ.get("APPWRITE_FUNCTION_API_ENDPOINT", "").strip()
-    if (
-        not raw_endpoint
-        or "localhost" in raw_endpoint
-        or "127.0.0.1" in raw_endpoint
+    custom_endpoint = os.environ.get("APPWRITE_ENDPOINT", "").strip()
+    endpoints = []
+    for candidate in (
+        custom_endpoint,
+        "http://appwrite/v1",
+        "http://traefik/v1",
+        "https://dragontek.io/v1",
+        raw_endpoint,
     ):
-        endpoint = os.environ.get("APPWRITE_ENDPOINT", "https://dragontek.io/v1")
-    else:
-        endpoint = raw_endpoint
+        if candidate and candidate not in endpoints:
+            endpoints.append(candidate)
+
     project_id = os.environ.get("APPWRITE_FUNCTION_PROJECT_ID", "")
     api_key = headers.get("x-appwrite-key") or os.environ.get("APPWRITE_API_KEY", "")
 
-    db = TablesClient(endpoint, project_id, api_key)
+    db = TablesClient(endpoints, project_id, api_key)
 
     raw_body = context.req.body
     try:
