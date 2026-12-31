@@ -1,0 +1,330 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  applyReversiMove,
+  countDiscs,
+  createInitialReversiState,
+  getValidMoves,
+  type ReversiMove,
+  type ReversiState,
+} from './engine'
+import type { ReversiDifficulty } from './ai'
+
+interface ReversiBoardProps {
+  onBackToHub: () => void
+  onOpenSettings: () => void
+  onGameComplete?: (
+    difficulty: ReversiDifficulty,
+    outcome: 'win' | 'loss' | 'draw',
+  ) => void
+}
+
+export function ReversiBoard({
+  onBackToHub,
+  onOpenSettings,
+  onGameComplete,
+}: ReversiBoardProps) {
+  const [state, setState] = useState<ReversiState>(createInitialReversiState)
+  const [history, setHistory] = useState<ReversiState[]>([])
+  const [difficulty, setDifficulty] = useState<ReversiDifficulty>('medium')
+  const [playMode, setPlayMode] = useState<'ai' | 'local'>('ai')
+  const [isAiThinking, setIsAiThinking] = useState(false)
+
+  const workerRef = useRef<Worker | null>(null)
+  const requestIdRef = useRef(0)
+  const reportedRef = useRef(false)
+
+  useEffect(() => {
+    const worker = new Worker(new URL('./ai.worker.ts', import.meta.url), {
+      type: 'module',
+    })
+    workerRef.current = worker
+
+    worker.onmessage = (
+      event: MessageEvent<{ id: number; move: ReversiMove | null }>,
+    ) => {
+      if (event.data.id !== requestIdRef.current) return
+      setIsAiThinking(false)
+      const move = event.data.move
+      if (!move) return
+
+      setState((prev) => {
+        if (prev.gameOver || prev.turn !== 'W') return prev
+        const next = applyReversiMove(prev, move.row, move.col)
+        if (!next) return prev
+        setHistory((h) => [...h, prev])
+        return next
+      })
+    }
+
+    return () => {
+      worker.terminate()
+      workerRef.current = null
+    }
+  }, [])
+
+  // Trigger AI move whenever it is White's turn in vs-Computer mode
+  useEffect(() => {
+    if (playMode !== 'ai' || state.gameOver || state.turn !== 'W') return
+    const worker = workerRef.current
+    if (!worker) return
+
+    const id = ++requestIdRef.current
+    setIsAiThinking(true)
+    const timer = window.setTimeout(() => {
+      worker.postMessage({
+        id,
+        board: state.board,
+        player: 'W',
+        difficulty,
+      })
+    }, 260)
+
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [difficulty, playMode, state.board, state.gameOver, state.turn])
+
+  // Notify hub when an AI match completes
+  useEffect(() => {
+    if (!state.gameOver || playMode !== 'ai' || reportedRef.current) return
+    reportedRef.current = true
+    const outcome: 'win' | 'loss' | 'draw' =
+      state.winner === 'B' ? 'win' : state.winner === 'W' ? 'loss' : 'draw'
+    onGameComplete?.(difficulty, outcome)
+  }, [difficulty, onGameComplete, playMode, state.gameOver, state.winner])
+
+  const validMoves = useMemo(
+    () => (state.gameOver ? [] : getValidMoves(state.board, state.turn)),
+    [state.board, state.gameOver, state.turn],
+  )
+
+  const validMoveSet = useMemo(() => {
+    const set = new Set<string>()
+    for (const m of validMoves) {
+      set.add(`${m.row}-${m.col}`)
+    }
+    return set
+  }, [validMoves])
+
+  const flippedSet = useMemo(() => {
+    const set = new Set<string>()
+    for (const f of state.lastFlips) {
+      set.add(`${f.row}-${f.col}`)
+    }
+    return set
+  }, [state.lastFlips])
+
+  const counts = useMemo(() => countDiscs(state.board), [state.board])
+
+  const handleCellClick = useCallback(
+    (row: number, col: number) => {
+      if (state.gameOver || isAiThinking) return
+      if (playMode === 'ai' && state.turn !== 'B') return
+
+      const next = applyReversiMove(state, row, col)
+      if (!next) return
+
+      setHistory((prev) => [...prev, state])
+      setState(next)
+    },
+    [isAiThinking, playMode, state],
+  )
+
+  const handleUndo = useCallback(() => {
+    if (history.length === 0) return
+    requestIdRef.current += 1
+    setIsAiThinking(false)
+    reportedRef.current = false
+
+    if (playMode === 'local') {
+      const previous = history[history.length - 1]
+      setHistory((prev) => prev.slice(0, -1))
+      setState(previous)
+      return
+    }
+
+    // In AI mode, pop back to the last Black (human) turn
+    let targetIdx = history.length - 1
+    while (targetIdx > 0 && history[targetIdx].turn !== 'B') {
+      targetIdx -= 1
+    }
+    const previous = history[targetIdx]
+    setHistory((prev) => prev.slice(0, targetIdx))
+    setState(previous)
+  }, [history, playMode])
+
+  const handleNewGame = useCallback(() => {
+    requestIdRef.current += 1
+    setIsAiThinking(false)
+    reportedRef.current = false
+    setHistory([])
+    setState(createInitialReversiState())
+  }, [])
+
+  const statusText = state.gameOver
+    ? state.winner === 'draw'
+      ? `Draw — ${counts.black} to ${counts.white}`
+      : state.winner === 'B'
+        ? playMode === 'ai'
+          ? `Victory! Black wins ${counts.black}–${counts.white}`
+          : `Black wins ${counts.black}–${counts.white}!`
+        : playMode === 'ai'
+          ? `House wins ${counts.white}–${counts.black}`
+          : `White wins ${counts.white}–${counts.black}!`
+    : isAiThinking
+      ? 'House is thinking...'
+      : state.passedBy
+        ? `${state.passedBy === 'B' ? 'Black' : 'White'} had no moves — ${state.turn === 'B' ? 'Black' : 'White'} plays again`
+        : state.turn === 'B'
+          ? playMode === 'ai'
+            ? 'Your turn (Black)'
+            : 'Black to move'
+          : 'White to move'
+
+  return (
+    <div className="app-shell">
+      <header className="app-header">
+        <div className="brand">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onBackToHub}
+          >
+            ← Hub
+          </button>
+          <img
+            src={`${import.meta.env.BASE_URL}favicon.svg`}
+            alt=""
+            width={32}
+            height={32}
+            className="brand-icon"
+          />
+          <div>
+            <h1>Reversi</h1>
+            <p className="subtitle">
+              Scale &amp; Square ·{' '}
+              {playMode === 'ai' ? `vs. House (${difficulty})` : 'Pass & Play'}
+            </p>
+          </div>
+        </div>
+
+        <div className="header-badges">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={onOpenSettings}
+          >
+            ⚙ Settings
+          </button>
+        </div>
+      </header>
+
+      <main className="workspace tabletop-single">
+        <section className="board-column" aria-label="Reversi board">
+          <div
+            className={`status-banner ${state.gameOver ? (state.winner === 'B' ? 'status-win' : state.winner === 'draw' ? 'status-draw' : 'status-loss') : 'status-neutral'}`}
+            role="status"
+            aria-live="polite"
+          >
+            <span className="status-main">
+              <span className="status-dot" aria-hidden="true" />
+              <span>{statusText}</span>
+            </span>
+            <div className="disc-scoreboard" aria-label="Disc counts">
+              <span className="disc-score">
+                <span className="mini-disc disc-b" /> {counts.black}
+              </span>
+              <span className="disc-score">
+                <span className="mini-disc disc-w" /> {counts.white}
+              </span>
+            </div>
+          </div>
+
+          <div className="reversi-board-frame">
+            <div className="reversi-grid" role="grid" aria-label="8 by 8 Reversi board">
+              {state.board.map((row, r) =>
+                row.map((cell, c) => {
+                  const key = `${r}-${c}`
+                  const isValid =
+                    validMoveSet.has(key) &&
+                    !isAiThinking &&
+                    (playMode === 'local' || state.turn === 'B')
+                  const isLast =
+                    state.lastMove?.row === r && state.lastMove?.col === c
+                  const isFlipped = flippedSet.has(key)
+
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`reversi-cell ${isValid ? 'reversi-valid' : ''} ${isLast ? 'reversi-last' : ''}`}
+                      onClick={() => handleCellClick(r, c)}
+                      disabled={!isValid}
+                      aria-label={`Row ${r + 1} Column ${c + 1}${cell ? (cell === 'B' ? ' Black disc' : ' White disc') : isValid ? ' Valid move' : ' Empty'}`}
+                    >
+                      {cell && (
+                        <span
+                          className={`reversi-disc ${cell === 'B' ? 'disc-b' : 'disc-w'} ${isFlipped ? 'disc-flipped' : ''}`}
+                        />
+                      )}
+                      {!cell && isValid && <span className="reversi-hint-dot" />}
+                    </button>
+                  )
+                }),
+              )}
+            </div>
+          </div>
+
+          <div className="controls-bar">
+            <div className="tabletop-selectors">
+              <select
+                value={playMode}
+                onChange={(e) => {
+                  setPlayMode(e.target.value as 'ai' | 'local')
+                  handleNewGame()
+                }}
+                aria-label="Play mode"
+              >
+                <option value="ai">vs. Computer</option>
+                <option value="local">Pass &amp; Play (2P)</option>
+              </select>
+
+              {playMode === 'ai' && (
+                <select
+                  value={difficulty}
+                  onChange={(e) =>
+                    setDifficulty(e.target.value as ReversiDifficulty)
+                  }
+                  disabled={isAiThinking}
+                  aria-label="Reversi difficulty"
+                >
+                  <option value="easy">Easy (D1)</option>
+                  <option value="medium">Medium (D3)</option>
+                  <option value="hard">Hard (D5)</option>
+                </select>
+              )}
+            </div>
+
+            <div className="action-buttons">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleUndo}
+                disabled={history.length === 0}
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleNewGame}
+              >
+                New Game
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  )
+}
