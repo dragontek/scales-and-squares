@@ -1,0 +1,320 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  applyConnect4Move,
+  C4_COLS,
+  createInitialConnect4State,
+  getDropRow,
+  type Connect4State,
+} from './engine'
+import type { Connect4Difficulty } from './ai'
+
+interface Connect4BoardProps {
+  onBackToHub: () => void
+  onOpenSettings: () => void
+  onGameComplete?: (
+    difficulty: Connect4Difficulty,
+    outcome: 'win' | 'loss' | 'draw',
+  ) => void
+}
+
+export function Connect4Board({
+  onBackToHub,
+  onOpenSettings,
+  onGameComplete,
+}: Connect4BoardProps) {
+  const [state, setState] = useState<Connect4State>(createInitialConnect4State)
+  const [history, setHistory] = useState<Connect4State[]>([])
+  const [difficulty, setDifficulty] = useState<Connect4Difficulty>('medium')
+  const [playMode, setPlayMode] = useState<'ai' | 'local'>('ai')
+  const [hoverCol, setHoverCol] = useState<number | null>(null)
+  const [isAiThinking, setIsAiThinking] = useState(false)
+
+  const workerRef = useRef<Worker | null>(null)
+  const requestIdRef = useRef(0)
+  const reportedRef = useRef(false)
+
+  useEffect(() => {
+    const worker = new Worker(new URL('./ai.worker.ts', import.meta.url), {
+      type: 'module',
+    })
+    workerRef.current = worker
+
+    worker.onmessage = (
+      event: MessageEvent<{ id: number; col: number | null }>,
+    ) => {
+      if (event.data.id !== requestIdRef.current) return
+      setIsAiThinking(false)
+      const col = event.data.col
+      if (col === null) return
+
+      setState((prev) => {
+        if (prev.gameOver || prev.turn !== 'Y') return prev
+        const next = applyConnect4Move(prev, col)
+        if (!next) return prev
+        setHistory((h) => [...h, prev])
+        return next
+      })
+    }
+
+    return () => {
+      worker.terminate()
+      workerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    if (playMode !== 'ai' || state.gameOver || state.turn !== 'Y') return
+    const worker = workerRef.current
+    if (!worker) return
+
+    const id = ++requestIdRef.current
+    setIsAiThinking(true)
+    const timer = window.setTimeout(() => {
+      worker.postMessage({
+        id,
+        board: state.board,
+        player: 'Y',
+        difficulty,
+      })
+    }, 240)
+
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [difficulty, playMode, state.board, state.gameOver, state.turn])
+
+  useEffect(() => {
+    if (!state.gameOver || playMode !== 'ai' || reportedRef.current) return
+    reportedRef.current = true
+    const outcome: 'win' | 'loss' | 'draw' =
+      state.winner === 'R' ? 'win' : state.winner === 'Y' ? 'loss' : 'draw'
+    onGameComplete?.(difficulty, outcome)
+  }, [difficulty, onGameComplete, playMode, state.gameOver, state.winner])
+
+  const winningSet = useMemo(() => {
+    const set = new Set<string>()
+    for (const cell of state.winningCells) {
+      set.add(`${cell.row}-${cell.col}`)
+    }
+    return set
+  }, [state.winningCells])
+
+  const canHumanDrop =
+    !state.gameOver && !isAiThinking && (playMode === 'local' || state.turn === 'R')
+
+  const handleColumnSelect = useCallback(
+    (col: number) => {
+      if (!canHumanDrop) return
+      const next = applyConnect4Move(state, col)
+      if (!next) return
+      setHistory((prev) => [...prev, state])
+      setState(next)
+    },
+    [canHumanDrop, state],
+  )
+
+  const handleUndo = useCallback(() => {
+    if (history.length === 0) return
+    requestIdRef.current += 1
+    setIsAiThinking(false)
+    reportedRef.current = false
+
+    if (playMode === 'local') {
+      const previous = history[history.length - 1]
+      setHistory((prev) => prev.slice(0, -1))
+      setState(previous)
+      return
+    }
+
+    let targetIdx = history.length - 1
+    while (targetIdx > 0 && history[targetIdx].turn !== 'R') {
+      targetIdx -= 1
+    }
+    const previous = history[targetIdx]
+    setHistory((prev) => prev.slice(0, targetIdx))
+    setState(previous)
+  }, [history, playMode])
+
+  const handleNewGame = useCallback(() => {
+    requestIdRef.current += 1
+    setIsAiThinking(false)
+    reportedRef.current = false
+    setHistory([])
+    setState(createInitialConnect4State())
+  }, [])
+
+  const statusText = state.gameOver
+    ? state.winner === 'draw'
+      ? 'Draw — Board is full!'
+      : state.winner === 'R'
+        ? playMode === 'ai'
+          ? 'Four in a row — You win!'
+          : 'Crimson wins!'
+        : playMode === 'ai'
+          ? 'Four in a row — House wins'
+          : 'Gold wins!'
+    : isAiThinking
+      ? 'House is choosing a column...'
+      : state.turn === 'R'
+        ? playMode === 'ai'
+          ? 'Your turn (Crimson)'
+          : 'Crimson to drop'
+        : 'Gold to drop'
+
+  return (
+    <div className="app-shell">
+      <header className="app-header">
+        <div className="brand">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onBackToHub}
+          >
+            ← Hub
+          </button>
+          <img
+            src={`${import.meta.env.BASE_URL}favicon.svg`}
+            alt=""
+            width={32}
+            height={32}
+            className="brand-icon"
+          />
+          <div>
+            <h1>Connect Four</h1>
+            <p className="subtitle">
+              Scale &amp; Square ·{' '}
+              {playMode === 'ai' ? `vs. House (${difficulty})` : 'Pass & Play'}
+            </p>
+          </div>
+        </div>
+
+        <div className="header-badges">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={onOpenSettings}
+          >
+            ⚙ Settings
+          </button>
+        </div>
+      </header>
+
+      <main className="workspace tabletop-single">
+        <section className="board-column" aria-label="Connect Four board">
+          <div
+            className={`status-banner ${state.gameOver ? (state.winner === 'R' ? 'status-win' : state.winner === 'draw' ? 'status-draw' : 'status-loss') : 'status-neutral'}`}
+            role="status"
+            aria-live="polite"
+          >
+            <span className="status-main">
+              <span className="status-dot" aria-hidden="true" />
+              <span>{statusText}</span>
+            </span>
+            <span className="panel-meta">{state.moveCount} discs</span>
+          </div>
+
+          <div className="c4-wrapper">
+            <div className="c4-preview-row" aria-hidden="true">
+              {Array.from({ length: C4_COLS }, (_, col) => {
+                const open = canHumanDrop && getDropRow(state.board, col) !== -1
+                return (
+                  <div key={col} className="c4-preview-slot">
+                    {open && hoverCol === col && (
+                      <span
+                        className={`c4-disc ${state.turn === 'R' ? 'c4-red' : 'c4-gold'} c4-preview-disc`}
+                      />
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="c4-frame" role="grid" aria-label="7 by 6 Connect Four grid">
+              {state.board.map((row, r) =>
+                row.map((cell, c) => {
+                  const key = `${r}-${c}`
+                  const colOpen = canHumanDrop && getDropRow(state.board, c) !== -1
+                  const isWinning = winningSet.has(key)
+                  const isLast =
+                    state.lastMove?.row === r && state.lastMove?.col === c
+
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`c4-slot ${hoverCol === c && colOpen ? 'c4-slot-hover' : ''}`}
+                      onMouseEnter={() => setHoverCol(c)}
+                      onMouseLeave={() => setHoverCol(null)}
+                      onFocus={() => setHoverCol(c)}
+                      onBlur={() => setHoverCol(null)}
+                      onClick={() => handleColumnSelect(c)}
+                      disabled={!colOpen}
+                      aria-label={`Column ${c + 1}, Row ${r + 1}${cell ? (cell === 'R' ? ' Crimson' : ' Gold') : ' Empty'}`}
+                    >
+                      <span className="c4-hole">
+                        {cell && (
+                          <span
+                            className={`c4-disc ${cell === 'R' ? 'c4-red' : 'c4-gold'} ${isLast ? 'c4-disc-drop' : ''} ${isWinning ? 'c4-disc-win' : ''}`}
+                          />
+                        )}
+                      </span>
+                    </button>
+                  )
+                }),
+              )}
+            </div>
+          </div>
+
+          <div className="controls-bar">
+            <div className="tabletop-selectors">
+              <select
+                value={playMode}
+                onChange={(e) => {
+                  setPlayMode(e.target.value as 'ai' | 'local')
+                  handleNewGame()
+                }}
+                aria-label="Play mode"
+              >
+                <option value="ai">vs. Computer</option>
+                <option value="local">Pass &amp; Play (2P)</option>
+              </select>
+
+              {playMode === 'ai' && (
+                <select
+                  value={difficulty}
+                  onChange={(e) =>
+                    setDifficulty(e.target.value as Connect4Difficulty)
+                  }
+                  disabled={isAiThinking}
+                  aria-label="Connect Four difficulty"
+                >
+                  <option value="easy">Easy (D2)</option>
+                  <option value="medium">Medium (D4)</option>
+                  <option value="hard">Hard (D6)</option>
+                </select>
+              )}
+            </div>
+
+            <div className="action-buttons">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleUndo}
+                disabled={history.length === 0}
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleNewGame}
+              >
+                New Game
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  )
+}
