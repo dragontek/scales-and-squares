@@ -23,7 +23,11 @@ import {
   formatEvalLabel,
   type MoveQuality,
 } from './utils/chessAnalysis'
-import type { OnlineGameRow } from './lib/appwrite'
+import {
+  type LeaderboardCategory,
+  type OnlineGameRow,
+  recordAiGameResult,
+} from './lib/appwrite'
 import './App.css'
 
 const DIFFICULTIES: DifficultyPreset[] = [
@@ -264,9 +268,13 @@ function App() {
   const [legalTargets, setLegalTargets] = useState<LegalTarget[]>([])
   const [difficultyId, setDifficultyId] = useState<string>('casual')
   const [evalLabel, setEvalLabel] = useState<string>('0.0')
-  const [isOnline, setIsOnline] = useState<boolean>(() =>
+  const [networkOnline, setNetworkOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   )
+  const [connectionMode, setConnectionMode] = useState<'online' | 'offline'>(
+    'online',
+  )
+  const recordedAiSessionRef = useRef<number>(-1)
 
   const difficulty = useMemo(
     () => DIFFICULTIES.find((d) => d.id === difficultyId) ?? DIFFICULTIES[1],
@@ -283,6 +291,8 @@ function App() {
   } = useStockfish()
 
   const {
+    engineMode: coachEngineMode,
+    setEngineMode: setCoachEngineMode,
     modelId: coachModelId,
     setModelId: setCoachModelId,
     status: coachStatus,
@@ -314,15 +324,23 @@ function App() {
     stopSpeaking,
   } = useKokoroTTS()
 
+  const effectiveOnline = networkOnline && connectionMode === 'online'
+
   const {
     userId,
+    userEmail,
+    isSignedIn,
+    isAnonymous,
     displayName,
     setDisplayName,
     isAuthenticating,
     authError,
     isConfigured: isAppwriteConfigured,
+    signInWithEmail,
+    signUpWithEmail,
     ensureSignedIn,
-  } = useAppwriteAuth()
+    signOut,
+  } = useAppwriteAuth(effectiveOnline)
 
   const handleMatchFound = useCallback(() => {
     setSelectedSquare(null)
@@ -347,8 +365,8 @@ function App() {
   } = useMultiplayerGame(userId, handleMatchFound)
 
   useEffect(() => {
-    const handleOnline = () => setIsOnline(true)
-    const handleOffline = () => setIsOnline(false)
+    const handleOnline = () => setNetworkOnline(true)
+    const handleOffline = () => setNetworkOnline(false)
     window.addEventListener('online', handleOnline)
     window.addEventListener('offline', handleOffline)
     return () => {
@@ -414,13 +432,35 @@ function App() {
         postEval,
       })
 
-      void commentOnMove(analysis).then((comment) => {
+      void commentOnMove(analysis, {
+        onlineAllowed: effectiveOnline && isSignedIn,
+      }).then((comment) => {
         if (comment && ttsStatus === 'ready' && autoSpeak) {
           speak(comment)
         }
       })
 
-      if (game.isGameOver() || game.turn() !== 'b') return
+      if (game.isGameOver()) {
+        if (
+          effectiveOnline &&
+          isSignedIn &&
+          recordedAiSessionRef.current !== session
+        ) {
+          recordedAiSessionRef.current = session
+          const outcome: 'win' | 'loss' | 'draw' = game.isCheckmate()
+            ? game.turn() === 'b'
+              ? 'win'
+              : 'loss'
+            : 'draw'
+          void recordAiGameResult(
+            difficulty.id as Exclude<LeaderboardCategory, 'pvp'>,
+            outcome,
+            displayName || undefined,
+          ).catch(() => {})
+        }
+        return
+      }
+      if (game.turn() !== 'b') return
 
       const reply = await askForMove(
         postFen,
@@ -440,7 +480,25 @@ function App() {
         const blackMove = game.move({ from, to, promotion })
         if (blackMove) {
           syncFromGame()
-          if (!game.isGameOver()) {
+          if (game.isGameOver()) {
+            if (
+              effectiveOnline &&
+              isSignedIn &&
+              recordedAiSessionRef.current !== session
+            ) {
+              recordedAiSessionRef.current = session
+              const outcome: 'win' | 'loss' | 'draw' = game.isCheckmate()
+                ? game.turn() === 'b'
+                  ? 'win'
+                  : 'loss'
+                : 'draw'
+              void recordAiGameResult(
+                difficulty.id as Exclude<LeaderboardCategory, 'pvp'>,
+                outcome,
+                displayName || undefined,
+              ).catch(() => {})
+            }
+          } else {
             void primePreMoveEval(game.fen(), session)
           }
         }
@@ -453,8 +511,12 @@ function App() {
       autoSpeak,
       commentOnMove,
       difficulty.depth,
+      difficulty.id,
       difficulty.skillLevel,
+      displayName,
+      effectiveOnline,
       evaluatePosition,
+      isSignedIn,
       primePreMoveEval,
       speak,
       syncFromGame,
@@ -865,6 +927,12 @@ function App() {
         isEngineThinking={isEngineThinking}
         showNotation={showNotation}
         onShowNotationChange={setShowNotation}
+        effectiveOnline={effectiveOnline && isAppwriteConfigured}
+        connectionMode={connectionMode}
+        networkOnline={networkOnline}
+        onConnectionModeChange={setConnectionMode}
+        coachEngineMode={coachEngineMode}
+        onCoachEngineModeChange={setCoachEngineMode}
         coachModelId={coachModelId}
         onCoachModelChange={setCoachModelId}
         coachStatus={coachStatus}
@@ -892,18 +960,37 @@ function App() {
         <StartScreen
           hasActiveGame={hasActiveGame}
           isEngineReady={isEngineReady}
-          isOnline={isOnline}
+          networkOnline={networkOnline}
+          connectionMode={connectionMode}
+          onConnectionModeChange={setConnectionMode}
           isAppwriteConfigured={isAppwriteConfigured}
           difficultyLabel={difficulty.label}
-          coachLoaded={coachStatus === 'ready'}
+          coachModeLabel={
+            coachEngineMode === 'online'
+              ? 'Online AI'
+              : coachStatus === 'ready'
+                ? 'Local LLM'
+                : 'Stockfish'
+          }
           voiceLoaded={ttsStatus === 'ready'}
+          isSignedIn={isSignedIn}
+          isAnonymous={isAnonymous}
+          userEmail={userEmail}
           displayName={displayName}
           onDisplayNameChange={setDisplayName}
           initialRoomCode={initialRoomCode}
           isAuthenticating={isAuthenticating}
           isMultiplayerBusy={isMultiplayerBusy}
           isSearchingMatch={isSearchingMatch}
-          multiplayerError={authError ?? mpError}
+          authError={authError}
+          multiplayerError={mpError}
+          onSignInEmail={async (email, password) => {
+            await signInWithEmail(email, password)
+          }}
+          onSignUpEmail={async (email, password, name) => {
+            await signUpWithEmail(email, password, name)
+          }}
+          onSignOut={signOut}
           onNewGame={handleStartNewAiGame}
           onResumeGame={() => setScreen('game')}
           onOpenSettings={() => setSettingsOpen(true)}
@@ -957,7 +1044,9 @@ function App() {
                       : 'Loading...'}
                 </span>
               )}
-              {!isOnline && <span className="pill pill-offline">Offline</span>}
+              {!effectiveOnline && (
+                <span className="pill pill-offline">Offline</span>
+              )}
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
@@ -1096,9 +1185,11 @@ function App() {
                     <div>
                       <h2 id="coach-heading">Coach Commentary</h2>
                       <p className="panel-meta">
-                        {coachStatus === 'ready'
-                          ? 'Stockfish + Local WebLLM'
-                          : 'Stockfish Analysis'}
+                        {coachEngineMode === 'online' && effectiveOnline
+                          ? 'Stockfish + Online AI'
+                          : coachStatus === 'ready'
+                            ? 'Stockfish + Local WebLLM'
+                            : 'Stockfish Analysis'}
                         {ttsStatus === 'ready' ? ' · Kokoro Voice On' : ''}
                       </p>
                     </div>

@@ -1,5 +1,9 @@
 import { useEffect, useRef } from 'react'
-import { COACH_MODELS, type CoachStatus } from '../hooks/useLocalCoach'
+import {
+  COACH_MODELS,
+  type CoachEngineMode,
+  type CoachStatus,
+} from '../hooks/useLocalCoach'
 import {
   KOKORO_VOICES,
   type KokoroVoiceId,
@@ -22,6 +26,12 @@ interface SettingsDrawerProps {
   isEngineThinking: boolean
   showNotation: boolean
   onShowNotationChange: (show: boolean) => void
+  effectiveOnline: boolean
+  connectionMode: 'online' | 'offline'
+  networkOnline: boolean
+  onConnectionModeChange: (mode: 'online' | 'offline') => void
+  coachEngineMode: CoachEngineMode
+  onCoachEngineModeChange: (mode: CoachEngineMode) => void
   coachModelId: string
   onCoachModelChange: (id: string) => void
   coachStatus: CoachStatus
@@ -54,6 +64,12 @@ export function SettingsDrawer({
   isEngineThinking,
   showNotation,
   onShowNotationChange,
+  effectiveOnline,
+  connectionMode,
+  networkOnline,
+  onConnectionModeChange,
+  coachEngineMode,
+  onCoachEngineModeChange,
   coachModelId,
   onCoachModelChange,
   coachStatus,
@@ -221,7 +237,27 @@ export function SettingsDrawer({
 
           <div className="drawer-body">
             <section className="drawer-section">
-              <h3>Engine &amp; Board</h3>
+              <h3>Mode &amp; Board</h3>
+
+              <label className="drawer-field">
+                <span>Connection Mode</span>
+                <select
+                  value={networkOnline ? connectionMode : 'offline'}
+                  onChange={(e) =>
+                    onConnectionModeChange(
+                      e.target.value as 'online' | 'offline',
+                    )
+                  }
+                  disabled={!networkOnline}
+                >
+                  <option value="online">
+                    Online Mode (PvP, Leaderboards, Online AI)
+                  </option>
+                  <option value="offline">
+                    Offline Mode (Local Stockfish &amp; WebLLM only)
+                  </option>
+                </select>
+              </label>
 
               <label className="drawer-field">
                 <span>Stockfish Difficulty</span>
@@ -251,46 +287,68 @@ export function SettingsDrawer({
             <section className="drawer-section">
               <div className="drawer-section-header">
                 <div>
-                  <h3>Local AI Coach (WebLLM)</h3>
-                  <p className="panel-meta">On-device WebGPU commentary</p>
+                  <h3>AI Coach Engine</h3>
+                  <p className="panel-meta">
+                    {coachEngineMode === 'online'
+                      ? 'Online Cloud Coach (via Appwrite)'
+                      : 'On-device WebGPU commentary'}
+                  </p>
                 </div>
 
-                {coachStatus === 'ready' ? (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={onUnloadCoach}
-                  >
-                    Unload
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-accent btn-sm"
-                    onClick={onLoadCoach}
-                    disabled={coachStatus === 'loading'}
-                  >
-                    {coachStatus === 'loading' ? 'Loading...' : 'Load LLM'}
-                  </button>
-                )}
+                {coachEngineMode === 'local' &&
+                  (coachStatus === 'ready' ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={onUnloadCoach}
+                    >
+                      Unload
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-accent btn-sm"
+                      onClick={onLoadCoach}
+                      disabled={coachStatus === 'loading'}
+                    >
+                      {coachStatus === 'loading' ? 'Loading...' : 'Load LLM'}
+                    </button>
+                  ))}
               </div>
 
               <label className="drawer-field">
-                <span>Model</span>
+                <span>Coach Provider</span>
                 <select
-                  value={coachModelId}
-                  onChange={(e) => onCoachModelChange(e.target.value)}
-                  disabled={
-                    coachStatus === 'loading' || coachStatus === 'ready'
+                  value={coachEngineMode}
+                  onChange={(e) =>
+                    onCoachEngineModeChange(e.target.value as CoachEngineMode)
                   }
                 >
-                  {COACH_MODELS.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
+                  <option value="local">Local On-Device (WebLLM / Stockfish)</option>
+                  <option value="online" disabled={!effectiveOnline}>
+                    Online AI Engine (requires Online Mode)
+                  </option>
                 </select>
               </label>
+
+              {coachEngineMode === 'local' && (
+                <label className="drawer-field">
+                  <span>Local Model</span>
+                  <select
+                    value={coachModelId}
+                    onChange={(e) => onCoachModelChange(e.target.value)}
+                    disabled={
+                      coachStatus === 'loading' || coachStatus === 'ready'
+                    }
+                  >
+                    {COACH_MODELS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
               {coachStatus === 'idle' && (
                 <p className="coach-hint">

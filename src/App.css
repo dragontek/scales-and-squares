@@ -1122,3 +1122,117 @@
 .leaderboard-table-wrap {
   max-block-size: 240px;
 }
+
+.leaderboard-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.leaderboard-sort {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.2rem 0.45rem;
+  color: var(--text);
+  font-size: 0.78rem;
+}
+
+.leaderboard-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.tab-pill {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 0.22rem 0.6rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tab-pill-active {
+  background: rgba(129, 182, 76, 0.2);
+  border-color: rgba(129, 182, 76, 0.55);
+  color: #b7e387;
+}
+
+/* ==========================================================================
+   Online / Offline Mode Switcher & Account Card
+   ========================================================================== */
+.mode-switcher {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 0.22rem;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  margin-block-start: 0.35rem;
+}
+
+.mode-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.mode-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.mode-btn-active {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.pill-interactive {
+  cursor: pointer;
+  color: var(--accent);
+  border-color: rgba(129, 182, 76, 0.45);
+}
+
+.pill-interactive:hover {
+  background: rgba(129, 182, 76, 0.16);
+}
+
+.account-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.9rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.account-header,
+.account-signed-in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.account-signed-in > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}

@@ -1,21 +1,30 @@
-import { useCallback, useState } from 'react'
-import { fetchLeaderboard, type ProfileRow } from '../lib/appwrite'
+import { useState } from 'react'
+import { LeaderboardPanel } from './LeaderboardPanel'
 
 interface StartScreenProps {
   hasActiveGame: boolean
   isEngineReady: boolean
-  isOnline: boolean
+  networkOnline: boolean
+  connectionMode: 'online' | 'offline'
+  onConnectionModeChange: (mode: 'online' | 'offline') => void
   isAppwriteConfigured: boolean
   difficultyLabel: string
-  coachLoaded: boolean
+  coachModeLabel: string
   voiceLoaded: boolean
+  isSignedIn: boolean
+  isAnonymous: boolean
+  userEmail: string | null
   displayName: string
   onDisplayNameChange: (name: string) => void
   initialRoomCode: string
   isAuthenticating: boolean
   isMultiplayerBusy: boolean
   isSearchingMatch: boolean
+  authError: string | null
   multiplayerError: string | null
+  onSignInEmail: (email: string, password: string) => Promise<void>
+  onSignUpEmail: (email: string, password: string, name: string) => Promise<void>
+  onSignOut: () => Promise<void>
   onNewGame: () => void
   onResumeGame: () => void
   onOpenSettings: () => void
@@ -28,18 +37,27 @@ interface StartScreenProps {
 export function StartScreen({
   hasActiveGame,
   isEngineReady,
-  isOnline,
+  networkOnline,
+  connectionMode,
+  onConnectionModeChange,
   isAppwriteConfigured,
   difficultyLabel,
-  coachLoaded,
+  coachModeLabel,
   voiceLoaded,
+  isSignedIn,
+  isAnonymous,
+  userEmail,
   displayName,
   onDisplayNameChange,
   initialRoomCode,
   isAuthenticating,
   isMultiplayerBusy,
   isSearchingMatch,
+  authError,
   multiplayerError,
+  onSignInEmail,
+  onSignUpEmail,
+  onSignOut,
   onNewGame,
   onResumeGame,
   onOpenSettings,
@@ -49,38 +67,27 @@ export function StartScreen({
   onCancelQuickMatch,
 }: StartScreenProps) {
   const [showFindGame, setShowFindGame] = useState(Boolean(initialRoomCode))
+  const [showAuthForm, setShowAuthForm] = useState(false)
+  const [authTab, setAuthTab] = useState<'signin' | 'signup'>('signin')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [roomCode, setRoomCode] = useState(initialRoomCode)
   const [showLeaderboard, setShowLeaderboard] = useState(false)
-  const [leaderboard, setLeaderboard] = useState<ProfileRow[]>([])
-  const [loadingLeaderboard, setLoadingLeaderboard] = useState(false)
-  const [leaderboardError, setLeaderboardError] = useState<string | null>(null)
 
-  const canUseMultiplayer = isOnline && isAppwriteConfigured
+  const effectiveOnline =
+    networkOnline && connectionMode === 'online' && isAppwriteConfigured
   const actionDisabled =
-    !canUseMultiplayer || isAuthenticating || isMultiplayerBusy
+    !effectiveOnline || isAuthenticating || isMultiplayerBusy
 
-  const loadLeaderboard = useCallback(async () => {
-    if (!canUseMultiplayer) return
-    setLoadingLeaderboard(true)
-    setLeaderboardError(null)
-    try {
-      const rows = await fetchLeaderboard(25)
-      setLeaderboard(rows)
-    } catch (err) {
-      setLeaderboardError(
-        err instanceof Error ? err.message : 'Could not load leaderboard.',
-      )
-    } finally {
-      setLoadingLeaderboard(false)
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!email.trim() || !password) return
+    if (authTab === 'signin') {
+      await onSignInEmail(email, password)
+    } else {
+      await onSignUpEmail(email, password, displayName)
     }
-  }, [canUseMultiplayer])
-
-  const handleToggleLeaderboard = () => {
-    const next = !showLeaderboard
-    setShowLeaderboard(next)
-    if (next && leaderboard.length === 0) {
-      void loadLeaderboard()
-    }
+    setPassword('')
   }
 
   return (
@@ -95,19 +102,151 @@ export function StartScreen({
         />
         <h1>Chess PWA</h1>
         <p className="start-tagline">
-          Play offline against Stockfish, train with an on-device AI Coach, or
-          challenge players online.
+          Switch seamlessly between Offline Stockfish + Local AI and Online
+          Multiplayer + Leaderboards.
         </p>
+
+        <div className="mode-switcher" role="group" aria-label="Connection mode">
+          <button
+            type="button"
+            className={`mode-btn ${connectionMode === 'online' && networkOnline ? 'mode-btn-active' : ''}`}
+            disabled={!networkOnline}
+            onClick={() => onConnectionModeChange('online')}
+          >
+            Online Mode
+          </button>
+          <button
+            type="button"
+            className={`mode-btn ${connectionMode === 'offline' || !networkOnline ? 'mode-btn-active' : ''}`}
+            onClick={() => onConnectionModeChange('offline')}
+          >
+            Offline Mode
+          </button>
+        </div>
 
         <div className="start-badges">
           <span className={`pill ${isEngineReady ? 'pill-ok' : 'pill-warn'}`}>
             {isEngineReady ? 'Stockfish Ready' : 'Loading Engine...'}
           </span>
-          <span className={`pill ${isOnline ? 'pill-muted' : 'pill-offline'}`}>
-            {isOnline ? 'Online' : 'Offline Mode'}
-          </span>
+          {effectiveOnline ? (
+            isSignedIn ? (
+              <span className="pill pill-ok">
+                {displayName || 'Player'}
+                {isAnonymous ? ' (Guest)' : ''}
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="pill pill-interactive"
+                onClick={() => setShowAuthForm((prev) => !prev)}
+              >
+                Sign In for Leaderboards
+              </button>
+            )
+          ) : (
+            <span className="pill pill-offline">
+              {networkOnline ? 'Offline-Only Mode' : 'No Network'}
+            </span>
+          )}
         </div>
       </div>
+
+      {effectiveOnline && (showAuthForm || isSignedIn) && (
+        <section className="account-card" aria-label="Account">
+          {isSignedIn && !isAnonymous ? (
+            <div className="account-signed-in">
+              <div>
+                <strong>{displayName || 'Player'}</strong>
+                <span className="panel-meta">{userEmail}</span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => void onSignOut()}
+                disabled={isAuthenticating}
+              >
+                Sign Out
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="account-header">
+                <div className="leaderboard-tabs">
+                  <button
+                    type="button"
+                    className={`tab-pill ${authTab === 'signin' ? 'tab-pill-active' : ''}`}
+                    onClick={() => setAuthTab('signin')}
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    className={`tab-pill ${authTab === 'signup' ? 'tab-pill-active' : ''}`}
+                    onClick={() => setAuthTab('signup')}
+                  >
+                    Create Account
+                  </button>
+                </div>
+                {isSignedIn && isAnonymous && (
+                  <span className="panel-meta">Guest session</span>
+                )}
+              </div>
+
+              {authError && (
+                <div className="alert-error" role="alert">
+                  {authError}
+                </div>
+              )}
+
+              <form className="auth-form" onSubmit={(e) => void handleAuthSubmit(e)}>
+                {authTab === 'signup' && (
+                  <input
+                    type="text"
+                    className="room-code-input"
+                    placeholder="Display name"
+                    value={displayName}
+                    onChange={(e) => onDisplayNameChange(e.target.value)}
+                    maxLength={24}
+                    required
+                  />
+                )}
+                <input
+                  type="email"
+                  className="room-code-input"
+                  placeholder="Email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="email"
+                  required
+                />
+                <input
+                  type="password"
+                  className="room-code-input"
+                  placeholder="Password (min 8 chars)"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  minLength={8}
+                  autoComplete={
+                    authTab === 'signin' ? 'current-password' : 'new-password'
+                  }
+                  required
+                />
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-sm"
+                  disabled={isAuthenticating}
+                >
+                  {isAuthenticating
+                    ? 'Please wait...'
+                    : authTab === 'signin'
+                      ? 'Sign In'
+                      : 'Create Account'}
+                </button>
+              </form>
+            </>
+          )}
+        </section>
+      )}
 
       <nav className="start-menu" aria-label="Main menu">
         {hasActiveGame && (
@@ -139,7 +278,10 @@ export function StartScreen({
           <span className="menu-card-body">
             <span className="menu-card-title">New Game</span>
             <span className="menu-card-desc">
-              Play vs. Stockfish ({difficultyLabel}) · Works offline
+              vs. Stockfish ({difficultyLabel}) ·{' '}
+              {effectiveOnline && isSignedIn
+                ? 'Syncs W/L to Leaderboard'
+                : 'Works offline'}
             </span>
           </span>
         </button>
@@ -155,32 +297,26 @@ export function StartScreen({
           </span>
           <span className="menu-card-body">
             <span className="menu-card-title">
-              Find Game
-              {!isAppwriteConfigured && (
-                <span className="coming-soon-tag">Setup Needed</span>
+              Find Game &amp; Leaderboards
+              {!effectiveOnline && (
+                <span className="coming-soon-tag">Online Only</span>
               )}
             </span>
             <span className="menu-card-desc">
-              Room codes, Elo/W-L matchmaking &amp; leaderboards
+              Room codes, Elo/W-L matchmaking &amp; difficulty leaderboards
             </span>
           </span>
         </button>
 
         {showFindGame && (
           <section className="find-game-preview" aria-label="Online multiplayer">
-            {!isAppwriteConfigured ? (
+            {!effectiveOnline && (
               <p className="find-game-note">
-                Add <code>VITE_APPWRITE_ENDPOINT</code> and{' '}
-                <code>VITE_APPWRITE_PROJECT_ID</code> (see{' '}
-                <code>.env.example</code> and <code>appwrite.config.json</code>) to
-                activate live Appwrite multiplayer.
+                Switch to <strong>Online Mode</strong> (with an active
+                connection) to join PvP rooms, queue for Quick Match, or browse
+                leaderboards.
               </p>
-            ) : !isOnline ? (
-              <p className="find-game-note">
-                You&apos;re currently offline. Reconnect to play online PvP or
-                view leaderboards.
-              </p>
-            ) : null}
+            )}
 
             <label className="drawer-field">
               <span>Player Name</span>
@@ -253,64 +389,13 @@ export function StartScreen({
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              disabled={!canUseMultiplayer}
-              onClick={handleToggleLeaderboard}
+              disabled={!effectiveOnline}
+              onClick={() => setShowLeaderboard((prev) => !prev)}
             >
               {showLeaderboard ? 'Hide Leaderboards' : '🏆 View Leaderboards'}
             </button>
 
-            {showLeaderboard && (
-              <div className="leaderboard-box">
-                <div className="leaderboard-header">
-                  <strong>Top Players</strong>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => void loadLeaderboard()}
-                    disabled={loadingLeaderboard}
-                  >
-                    {loadingLeaderboard ? 'Loading...' : 'Refresh'}
-                  </button>
-                </div>
-
-                {leaderboardError && (
-                  <div className="alert-error" role="alert">
-                    {leaderboardError}
-                  </div>
-                )}
-
-                {leaderboard.length === 0 && !loadingLeaderboard ? (
-                  <p className="find-game-note">
-                    No ranked games recorded yet. Play a Quick Match to claim #1!
-                  </p>
-                ) : (
-                  <div className="table-wrapper leaderboard-table-wrap">
-                    <table className="move-table">
-                      <thead>
-                        <tr>
-                          <th scope="col">#</th>
-                          <th scope="col">Player</th>
-                          <th scope="col">Elo</th>
-                          <th scope="col">W-L-D</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {leaderboard.map((row, idx) => (
-                          <tr key={row.$id}>
-                            <th scope="row">{idx + 1}</th>
-                            <td>{row.displayName}</td>
-                            <td>{row.rating}</td>
-                            <td>
-                              {row.wins}-{row.losses}-{row.draws}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            )}
+            {showLeaderboard && <LeaderboardPanel enabled={effectiveOnline} />}
           </section>
         )}
 
@@ -325,8 +410,8 @@ export function StartScreen({
           <span className="menu-card-body">
             <span className="menu-card-title">Settings</span>
             <span className="menu-card-desc">
-              Difficulty · AI Coach ({coachLoaded ? 'Active' : 'Off'}) · Voice (
-              {voiceLoaded ? 'Active' : 'Off'})
+              {difficultyLabel} · Coach: {coachModeLabel} · Voice (
+              {voiceLoaded ? 'On' : 'Off'})
             </span>
           </span>
         </button>
