@@ -9,6 +9,32 @@ import {
   type CheckersState,
 } from './engine'
 import type { CheckersDifficulty } from './ai'
+import { readStorage, writeStorage } from '../../lib/storage'
+
+const CHECKERS_STORAGE_KEY = 'ss-checkers-state-v1'
+
+interface PersistedCheckers {
+  state: CheckersState
+  history: CheckersState[]
+  difficulty: CheckersDifficulty
+  playMode: 'ai' | 'local'
+}
+
+function loadCheckersState(): PersistedCheckers | null {
+  const saved = readStorage<PersistedCheckers | null>(
+    CHECKERS_STORAGE_KEY,
+    null,
+  )
+  if (
+    !saved ||
+    !saved.state ||
+    !Array.isArray(saved.state.board) ||
+    saved.state.board.length !== 8
+  ) {
+    return null
+  }
+  return saved
+}
 
 interface CheckersBoardProps {
   onBackToHub: () => void
@@ -26,12 +52,30 @@ export function CheckersBoard({
   onOpenTutorial,
   onGameComplete,
 }: CheckersBoardProps) {
-  const [state, setState] = useState<CheckersState>(createInitialCheckersState)
-  const [history, setHistory] = useState<CheckersState[]>([])
+  const initialSaved = useMemo(() => loadCheckersState(), [])
+  const [state, setState] = useState<CheckersState>(
+    () => initialSaved?.state ?? createInitialCheckersState(),
+  )
+  const [history, setHistory] = useState<CheckersState[]>(
+    () => initialSaved?.history ?? [],
+  )
   const [selected, setSelected] = useState<CheckersCoord | null>(null)
-  const [difficulty, setDifficulty] = useState<CheckersDifficulty>('medium')
-  const [playMode, setPlayMode] = useState<'ai' | 'local'>('ai')
+  const [difficulty, setDifficulty] = useState<CheckersDifficulty>(
+    () => initialSaved?.difficulty ?? 'medium',
+  )
+  const [playMode, setPlayMode] = useState<'ai' | 'local'>(
+    () => initialSaved?.playMode ?? 'ai',
+  )
   const [isAiThinking, setIsAiThinking] = useState(false)
+
+  useEffect(() => {
+    writeStorage<PersistedCheckers>(CHECKERS_STORAGE_KEY, {
+      state,
+      history: history.slice(-80),
+      difficulty,
+      playMode,
+    })
+  }, [difficulty, history, playMode, state])
 
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)

@@ -7,6 +7,32 @@ import {
   type Connect4State,
 } from './engine'
 import type { Connect4Difficulty } from './ai'
+import { readStorage, writeStorage } from '../../lib/storage'
+
+const CONNECT4_STORAGE_KEY = 'ss-connect4-state-v1'
+
+interface PersistedConnect4 {
+  state: Connect4State
+  history: Connect4State[]
+  difficulty: Connect4Difficulty
+  playMode: 'ai' | 'local'
+}
+
+function loadConnect4State(): PersistedConnect4 | null {
+  const saved = readStorage<PersistedConnect4 | null>(
+    CONNECT4_STORAGE_KEY,
+    null,
+  )
+  if (
+    !saved ||
+    !saved.state ||
+    !Array.isArray(saved.state.board) ||
+    saved.state.board.length !== 6
+  ) {
+    return null
+  }
+  return saved
+}
 
 interface Connect4BoardProps {
   onBackToHub: () => void
@@ -24,12 +50,30 @@ export function Connect4Board({
   onOpenTutorial,
   onGameComplete,
 }: Connect4BoardProps) {
-  const [state, setState] = useState<Connect4State>(createInitialConnect4State)
-  const [history, setHistory] = useState<Connect4State[]>([])
-  const [difficulty, setDifficulty] = useState<Connect4Difficulty>('medium')
-  const [playMode, setPlayMode] = useState<'ai' | 'local'>('ai')
+  const initialSaved = useMemo(() => loadConnect4State(), [])
+  const [state, setState] = useState<Connect4State>(
+    () => initialSaved?.state ?? createInitialConnect4State(),
+  )
+  const [history, setHistory] = useState<Connect4State[]>(
+    () => initialSaved?.history ?? [],
+  )
+  const [difficulty, setDifficulty] = useState<Connect4Difficulty>(
+    () => initialSaved?.difficulty ?? 'medium',
+  )
+  const [playMode, setPlayMode] = useState<'ai' | 'local'>(
+    () => initialSaved?.playMode ?? 'ai',
+  )
   const [hoverCol, setHoverCol] = useState<number | null>(null)
   const [isAiThinking, setIsAiThinking] = useState(false)
+
+  useEffect(() => {
+    writeStorage<PersistedConnect4>(CONNECT4_STORAGE_KEY, {
+      state,
+      history: history.slice(-42),
+      difficulty,
+      playMode,
+    })
+  }, [difficulty, history, playMode, state])
 
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)

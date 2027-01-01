@@ -8,6 +8,29 @@ import {
   type ReversiState,
 } from './engine'
 import type { ReversiDifficulty } from './ai'
+import { readStorage, writeStorage } from '../../lib/storage'
+
+const REVERSI_STORAGE_KEY = 'ss-reversi-state-v1'
+
+interface PersistedReversi {
+  state: ReversiState
+  history: ReversiState[]
+  difficulty: ReversiDifficulty
+  playMode: 'ai' | 'local'
+}
+
+function loadReversiState(): PersistedReversi | null {
+  const saved = readStorage<PersistedReversi | null>(REVERSI_STORAGE_KEY, null)
+  if (
+    !saved ||
+    !saved.state ||
+    !Array.isArray(saved.state.board) ||
+    saved.state.board.length !== 8
+  ) {
+    return null
+  }
+  return saved
+}
 
 interface ReversiBoardProps {
   onBackToHub: () => void
@@ -25,11 +48,29 @@ export function ReversiBoard({
   onOpenTutorial,
   onGameComplete,
 }: ReversiBoardProps) {
-  const [state, setState] = useState<ReversiState>(createInitialReversiState)
-  const [history, setHistory] = useState<ReversiState[]>([])
-  const [difficulty, setDifficulty] = useState<ReversiDifficulty>('medium')
-  const [playMode, setPlayMode] = useState<'ai' | 'local'>('ai')
+  const initialSaved = useMemo(() => loadReversiState(), [])
+  const [state, setState] = useState<ReversiState>(
+    () => initialSaved?.state ?? createInitialReversiState(),
+  )
+  const [history, setHistory] = useState<ReversiState[]>(
+    () => initialSaved?.history ?? [],
+  )
+  const [difficulty, setDifficulty] = useState<ReversiDifficulty>(
+    () => initialSaved?.difficulty ?? 'medium',
+  )
+  const [playMode, setPlayMode] = useState<'ai' | 'local'>(
+    () => initialSaved?.playMode ?? 'ai',
+  )
   const [isAiThinking, setIsAiThinking] = useState(false)
+
+  useEffect(() => {
+    writeStorage<PersistedReversi>(REVERSI_STORAGE_KEY, {
+      state,
+      history: history.slice(-64),
+      difficulty,
+      playMode,
+    })
+  }, [difficulty, history, playMode, state])
 
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)
