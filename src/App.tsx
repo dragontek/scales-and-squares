@@ -24,7 +24,13 @@ import {
 import { useInstallPrompt } from './hooks/useInstallPrompt'
 import { classicPieces } from './components/ClassicPieces'
 import { SplashScreen } from './components/SplashScreen'
-import { type HubGameId, StartScreen } from './components/StartScreen'
+import {
+  type HubGameId,
+  type SoloMatchKind,
+  StartScreen,
+  type TabletopDifficulty,
+  type TabletopPlayMode,
+} from './components/StartScreen'
 import { ShareRoomModal } from './components/ShareRoomModal'
 import { HowToPlayModal } from './components/HowToPlayModal'
 import { ReversiBoard } from './games/reversi/Board'
@@ -278,8 +284,24 @@ interface PersistedAppState {
   selectedGame: HubGameId
   gameMode: 'ai' | 'pvp'
   difficultyId: string
+  soloMatchKind: SoloMatchKind
+  activeChessMatchKind: SoloMatchKind
+  tabletopDifficulty: TabletopDifficulty
+  tabletopPlayMode: TabletopPlayMode
   showNotation: boolean
-  connectionMode: 'online' | 'offline'
+}
+
+function hasSavedBoardHistory(storageKey: string): boolean {
+  const saved = readStorage<{ history?: unknown[]; state?: { gameOver?: boolean } } | null>(
+    storageKey,
+    null,
+  )
+  return Boolean(
+    saved &&
+      Array.isArray(saved.history) &&
+      saved.history.length > 0 &&
+      !saved.state?.gameOver,
+  )
 }
 
 interface PersistedChessAi {
@@ -358,12 +380,31 @@ function App() {
   const [difficultyId, setDifficultyId] = useState<string>(
     () => savedAppState?.difficultyId ?? 'casual',
   )
+  const [soloMatchKind, setSoloMatchKind] = useState<SoloMatchKind>(
+    () => savedAppState?.soloMatchKind ?? 'ranked',
+  )
+  const [activeChessMatchKind, setActiveChessMatchKind] =
+    useState<SoloMatchKind>(
+      () => savedAppState?.activeChessMatchKind ?? 'practice',
+    )
+  const [tabletopDifficulty, setTabletopDifficulty] =
+    useState<TabletopDifficulty>(
+      () => savedAppState?.tabletopDifficulty ?? 'medium',
+    )
+  const [tabletopPlayMode, setTabletopPlayMode] = useState<TabletopPlayMode>(
+    () => savedAppState?.tabletopPlayMode ?? 'ai',
+  )
+  const [tabletopLaunchConfig, setTabletopLaunchConfig] = useState<{
+    game: Exclude<HubGameId, 'chess'>
+    difficulty: TabletopDifficulty
+    playMode: TabletopPlayMode
+    matchKind: SoloMatchKind
+    startNew: boolean
+    nonce: number
+  } | null>(null)
   const [evalLabel, setEvalLabel] = useState<string>('0.0')
   const [networkOnline, setNetworkOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
-  )
-  const [connectionMode, setConnectionMode] = useState<'online' | 'offline'>(
-    () => savedAppState?.connectionMode ?? 'online',
   )
   const recordedAiSessionRef = useRef<number>(-1)
 
@@ -373,16 +414,22 @@ function App() {
       selectedGame,
       gameMode,
       difficultyId,
+      soloMatchKind,
+      activeChessMatchKind,
+      tabletopDifficulty,
+      tabletopPlayMode,
       showNotation,
-      connectionMode,
     })
   }, [
-    connectionMode,
+    activeChessMatchKind,
     difficultyId,
     gameMode,
     screen,
     selectedGame,
     showNotation,
+    soloMatchKind,
+    tabletopDifficulty,
+    tabletopPlayMode,
   ])
 
   const difficulty = useMemo(
@@ -447,13 +494,10 @@ function App() {
     unlockAudio,
   } = useKokoroTTS()
 
-  const effectiveOnline = networkOnline && connectionMode === 'online'
-
   const {
     userId,
     userEmail,
     isSignedIn,
-    isAnonymous,
     displayName,
     setDisplayName,
     isAuthenticating,
@@ -463,7 +507,11 @@ function App() {
     signUpWithEmail,
     ensureSignedIn,
     signOut,
-  } = useAppwriteAuth(effectiveOnline)
+  } = useAppwriteAuth(networkOnline)
+
+  const effectiveOnline = networkOnline && isAppwriteConfigured && isSignedIn
+  const isChessRanked =
+    gameMode === 'ai' && activeChessMatchKind === 'ranked' && effectiveOnline
 
   const handleMatchFound = useCallback(() => {
     setSelectedSquare(null)
@@ -644,29 +692,27 @@ function App() {
         setEvalLabel(formatEvalLabel(postEval.evalCp, postEval.mate))
       }
 
-      const analysis = buildMoveAnalysis({
-        move,
-        preFen,
-        postFen,
-        gameAfterMove: game,
-        preEval,
-        postEval,
-      })
+      if (!isChessRanked) {
+        const analysis = buildMoveAnalysis({
+          move,
+          preFen,
+          postFen,
+          gameAfterMove: game,
+          preEval,
+          postEval,
+        })
 
-      void commentOnMove(analysis, {
-        onlineAllowed: effectiveOnline && isSignedIn,
-      }).then((comment) => {
-        if (comment && autoSpeak) {
-          speak(comment)
-        }
-      })
+        void commentOnMove(analysis, {
+          onlineAllowed: effectiveOnline,
+        }).then((comment) => {
+          if (comment && autoSpeak) {
+            speak(comment)
+          }
+        })
+      }
 
       if (game.isGameOver()) {
-        if (
-          effectiveOnline &&
-          isSignedIn &&
-          recordedAiSessionRef.current !== session
-        ) {
+        if (isChessRanked && recordedAiSessionRef.current !== session) {
           recordedAiSessionRef.current = session
           const outcome: 'win' | 'loss' | 'draw' = game.isCheckmate()
             ? game.turn() === 'b'
@@ -719,11 +765,7 @@ function App() {
           )
           syncFromGame()
           if (game.isGameOver()) {
-            if (
-              effectiveOnline &&
-              isSignedIn &&
-              recordedAiSessionRef.current !== session
-            ) {
+            if (isChessRanked && recordedAiSessionRef.current !== session) {
               recordedAiSessionRef.current = session
               const outcome: 'win' | 'loss' | 'draw' = game.isCheckmate()
                 ? game.turn() === 'b'
@@ -755,7 +797,7 @@ function App() {
       displayName,
       effectiveOnline,
       evaluatePosition,
-      isSignedIn,
+      isChessRanked,
       primePreMoveEval,
       speak,
       syncFromGame,
@@ -967,7 +1009,7 @@ function App() {
   )
 
   const handleUndo = useCallback(() => {
-    if (gameMode !== 'ai') return
+    if (gameMode !== 'ai' || isChessRanked) return
     const game = gameRef.current
     if (game.history().length === 0) return
 
@@ -990,6 +1032,7 @@ function App() {
   }, [
     clearSelection,
     gameMode,
+    isChessRanked,
     isEngineReady,
     primePreMoveEval,
     stopThinking,
@@ -1023,13 +1066,29 @@ function App() {
     leaveOnlineGame()
     setSelectedGame('chess')
     setGameMode('ai')
+    setActiveChessMatchKind(effectiveOnline ? soloMatchKind : 'practice')
     handleNewGame()
     setScreen('chess')
-  }, [handleNewGame, leaveOnlineGame])
+  }, [effectiveOnline, handleNewGame, leaveOnlineGame, soloMatchKind])
 
   const handleLaunchTabletopGame = useCallback(
-    (game: Exclude<HubGameId, 'chess'>) => {
+    (
+      game: Exclude<HubGameId, 'chess'>,
+      options: {
+        difficulty: TabletopDifficulty
+        playMode: TabletopPlayMode
+        matchKind: SoloMatchKind
+        startNew: boolean
+      },
+    ) => {
       setSelectedGame(game)
+      setTabletopDifficulty(options.difficulty)
+      setTabletopPlayMode(options.playMode)
+      setTabletopLaunchConfig({
+        game,
+        ...options,
+        nonce: Date.now(),
+      })
       setScreen(game)
     },
     [],
@@ -1241,6 +1300,15 @@ function App() {
           (onlineGame.status === 'active' || onlineGame.status === 'waiting'),
       ))
 
+  const chessDifficultyLocked =
+    gameMode === 'ai' && snapshot.history.length > 0 && !status.isGameOver
+
+  const hasSavedTabletopGame = {
+    reversi: hasSavedBoardHistory('ss-reversi-state-v1'),
+    connect4: hasSavedBoardHistory('ss-connect4-state-v1'),
+    checkers: hasSavedBoardHistory('ss-checkers-state-v1'),
+  }
+
   return (
     <>
       {showSplash && (
@@ -1255,16 +1323,14 @@ function App() {
         onClose={() => setSettingsOpen(false)}
         difficulties={DIFFICULTIES}
         difficultyId={difficultyId}
+        difficultyLocked={chessDifficultyLocked}
         onDifficultyChange={setDifficultyId}
         isEngineThinking={isEngineThinking}
         showNotation={showNotation}
         onShowNotationChange={setShowNotation}
         soundEffectsEnabled={soundEffectsEnabled}
         onSoundEffectsChange={handleSoundEffectsChange}
-        effectiveOnline={effectiveOnline && isAppwriteConfigured}
-        connectionMode={connectionMode}
-        networkOnline={networkOnline}
-        onConnectionModeChange={setConnectionMode}
+        effectiveOnline={effectiveOnline}
         coachEngineMode={coachEngineMode}
         onCoachEngineModeChange={setCoachEngineMode}
         coachModelId={coachModelId}
@@ -1322,24 +1388,20 @@ function App() {
         <StartScreen
           selectedGame={selectedGame}
           onSelectGame={setSelectedGame}
-          onLaunchTabletopGame={handleLaunchTabletopGame}
-          hasActiveGame={hasActiveGame}
+          hasActiveChessGame={hasActiveGame}
           isEngineReady={isEngineReady}
           networkOnline={networkOnline}
-          connectionMode={connectionMode}
-          onConnectionModeChange={setConnectionMode}
           isAppwriteConfigured={isAppwriteConfigured}
-          difficultyLabel={difficulty.label}
-          coachModeLabel={
-            coachEngineMode === 'online'
-              ? 'Online AI'
-              : coachStatus === 'ready'
-                ? 'Local LLM'
-                : 'Stockfish'
-          }
-          voiceLoaded={ttsStatus === 'ready'}
+          difficulties={DIFFICULTIES}
+          chessDifficultyId={difficultyId}
+          onChessDifficultyChange={setDifficultyId}
+          tabletopDifficulty={tabletopDifficulty}
+          onTabletopDifficultyChange={setTabletopDifficulty}
+          tabletopPlayMode={tabletopPlayMode}
+          onTabletopPlayModeChange={setTabletopPlayMode}
+          soloMatchKind={soloMatchKind}
+          onSoloMatchKindChange={setSoloMatchKind}
           isSignedIn={isSignedIn}
-          isAnonymous={isAnonymous}
           userEmail={userEmail}
           displayName={displayName}
           onDisplayNameChange={setDisplayName}
@@ -1350,14 +1412,21 @@ function App() {
           authError={authError}
           multiplayerError={mpError}
           onSignInEmail={async (email, password) => {
-            await signInWithEmail(email, password)
+            const res = await signInWithEmail(email, password)
+            return Boolean(res)
           }}
           onSignUpEmail={async (email, password, name) => {
-            await signUpWithEmail(email, password, name)
+            const res = await signUpWithEmail(email, password, name)
+            return Boolean(res)
           }}
-          onSignOut={signOut}
-          onNewGame={handleStartNewAiGame}
-          onResumeGame={() => setScreen('chess')}
+          onSignOut={async () => {
+            leaveOnlineGame()
+            await signOut()
+          }}
+          onStartNewChess={handleStartNewAiGame}
+          onResumeChess={() => setScreen('chess')}
+          onLaunchTabletopGame={handleLaunchTabletopGame}
+          hasSavedTabletopGame={hasSavedTabletopGame}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenTutorial={handleOpenTutorial}
           onCreateRoom={() => void handleCreateRoom()}
@@ -1375,6 +1444,23 @@ function App() {
         />
       ) : screen === 'reversi' ? (
         <ReversiBoard
+          key={
+            tabletopLaunchConfig?.game === 'reversi'
+              ? tabletopLaunchConfig.nonce
+              : 'reversi-restored'
+          }
+          matchKind={
+            effectiveOnline
+              ? (tabletopLaunchConfig?.game === 'reversi'
+                  ? tabletopLaunchConfig.matchKind
+                  : soloMatchKind)
+              : 'practice'
+          }
+          launchConfig={
+            tabletopLaunchConfig?.game === 'reversi'
+              ? tabletopLaunchConfig
+              : null
+          }
           onBackToHub={() => setScreen('start')}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenTutorial={() => handleOpenTutorial('reversi')}
@@ -1384,6 +1470,23 @@ function App() {
         />
       ) : screen === 'connect4' ? (
         <Connect4Board
+          key={
+            tabletopLaunchConfig?.game === 'connect4'
+              ? tabletopLaunchConfig.nonce
+              : 'connect4-restored'
+          }
+          matchKind={
+            effectiveOnline
+              ? (tabletopLaunchConfig?.game === 'connect4'
+                  ? tabletopLaunchConfig.matchKind
+                  : soloMatchKind)
+              : 'practice'
+          }
+          launchConfig={
+            tabletopLaunchConfig?.game === 'connect4'
+              ? tabletopLaunchConfig
+              : null
+          }
           onBackToHub={() => setScreen('start')}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenTutorial={() => handleOpenTutorial('connect4')}
@@ -1393,6 +1496,23 @@ function App() {
         />
       ) : screen === 'checkers' ? (
         <CheckersBoard
+          key={
+            tabletopLaunchConfig?.game === 'checkers'
+              ? tabletopLaunchConfig.nonce
+              : 'checkers-restored'
+          }
+          matchKind={
+            effectiveOnline
+              ? (tabletopLaunchConfig?.game === 'checkers'
+                  ? tabletopLaunchConfig.matchKind
+                  : soloMatchKind)
+              : 'practice'
+          }
+          launchConfig={
+            tabletopLaunchConfig?.game === 'checkers'
+              ? tabletopLaunchConfig
+              : null
+          }
           onBackToHub={() => setScreen('start')}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenTutorial={() => handleOpenTutorial('checkers')}
@@ -1450,18 +1570,26 @@ function App() {
                   )}
                 </>
               ) : (
-                <span
-                  className={`pill ${isEngineReady ? 'pill-ok' : 'pill-warn'}`}
-                >
-                  {engineError
-                    ? 'Engine error'
-                    : isEngineReady
-                      ? 'Stockfish'
-                      : 'Loading...'}
-                </span>
-              )}
-              {!effectiveOnline && (
-                <span className="pill pill-offline">Offline</span>
+                <>
+                  <span
+                    className={`pill ${isChessRanked ? 'pill-ok' : 'pill-offline'}`}
+                  >
+                    {isChessRanked
+                      ? 'Ranked'
+                      : effectiveOnline
+                        ? 'Practice'
+                        : 'Offline'}
+                  </span>
+                  <span
+                    className={`pill ${isEngineReady ? 'pill-ok' : 'pill-warn'}`}
+                  >
+                    {engineError
+                      ? 'Engine error'
+                      : isEngineReady
+                        ? 'Stockfish'
+                        : 'Loading...'}
+                  </span>
+                </>
               )}
               <button
                 type="button"
@@ -1493,7 +1621,7 @@ function App() {
                   <span className="status-dot" aria-hidden="true" />
                   <span>{status.text}</span>
                 </span>
-                {gameMode === 'ai' && (
+                {gameMode === 'ai' && !isChessRanked && (
                   <span
                     className="eval-badge"
                     title="Stockfish position evaluation (White's perspective)"
@@ -1610,14 +1738,16 @@ function App() {
                 ) : (
                   <>
                     <div className="action-buttons">
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={handleUndo}
-                        disabled={snapshot.history.length === 0}
-                      >
-                        Undo
-                      </button>
+                      {!isChessRanked && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={handleUndo}
+                          disabled={snapshot.history.length === 0}
+                        >
+                          Undo
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn btn-primary"
@@ -1670,54 +1800,67 @@ function App() {
                   </div>
 
                   <div className="coach-feed" aria-live="polite">
-                    {isCommenting && (
-                      <p className="coach-thinking">
-                        Analyzing move with Stockfish + AI Coach...
-                      </p>
-                    )}
-                    {comments.length === 0 && !isCommenting ? (
+                    {isChessRanked ? (
                       <p className="coach-hint">
-                        Make a move as White for instant Stockfish move grades.
-                        Open <strong>Settings</strong> to enable the local
-                        WebLLM coach or Kokoro voice.
+                        <strong>Ranked Match:</strong> AI Coach, evaluation, and
+                        Undo are paused so your win/loss record stays fair on
+                        the leaderboard. Choose <strong>Practice</strong> in the
+                        Hub to play with live coaching and Undo.
                       </p>
                     ) : (
-                      <ul className="comment-list">
-                        {comments.map((entry) => (
-                          <li key={entry.id} className="comment-item">
-                            <div className="comment-top">
-                              <span className="comment-move">
-                                {entry.moveLabel}
-                              </span>
-                              <span
-                                className={`quality-pill quality-${entry.quality}`}
-                              >
-                                {QUALITY_LABELS[entry.quality]}
-                              </span>
-                              <span className="comment-eval">
-                                {entry.evalLabel}
-                              </span>
-                              {entry.bestMoveLabel && (
-                                <span className="comment-best">
-                                  Better: {entry.bestMoveLabel}
+                      <>
+                        {isCommenting && (
+                          <p className="coach-thinking">
+                            Analyzing move with Stockfish + AI Coach...
+                          </p>
+                        )}
+                        {comments.length === 0 && !isCommenting ? (
+                          <p className="coach-hint">
+                            Make a move as White for instant plain-English
+                            coaching. Open <strong>Settings</strong> to enable
+                            the local WebLLM coach or UK voice.
+                          </p>
+                        ) : (
+                          <ul className="comment-list">
+                            {comments.map((entry) => (
+                              <li key={entry.id} className="comment-item">
+                                <div className="comment-top">
+                                  <span className="comment-move">
+                                    {entry.moveLabel}
+                                  </span>
+                                  <span
+                                    className={`quality-pill quality-${entry.quality}`}
+                                  >
+                                    {QUALITY_LABELS[entry.quality]}
+                                  </span>
+                                  <span className="comment-eval">
+                                    {entry.evalLabel}
+                                  </span>
+                                  {entry.bestMoveLabel && (
+                                    <span className="comment-best">
+                                      Better: {entry.bestMoveLabel}
+                                    </span>
+                                  )}
+                                  {ttsStatus === 'ready' && (
+                                    <button
+                                      type="button"
+                                      className="btn-speak"
+                                      onClick={() => speak(entry.text)}
+                                      aria-label={`Speak comment for ${entry.moveLabel}`}
+                                      title="Speak comment"
+                                    >
+                                      🔊
+                                    </button>
+                                  )}
+                                </div>
+                                <span className="comment-text">
+                                  {entry.text}
                                 </span>
-                              )}
-                              {ttsStatus === 'ready' && (
-                                <button
-                                  type="button"
-                                  className="btn-speak"
-                                  onClick={() => speak(entry.text)}
-                                  aria-label={`Speak comment for ${entry.moveLabel}`}
-                                  title="Speak comment"
-                                >
-                                  🔊
-                                </button>
-                              )}
-                            </div>
-                            <span className="comment-text">{entry.text}</span>
-                          </li>
-                        ))}
-                      </ul>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </>
                     )}
                   </div>
                 </section>

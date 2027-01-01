@@ -34,6 +34,13 @@ function loadReversiState(): PersistedReversi | null {
 }
 
 interface ReversiBoardProps {
+  matchKind?: 'ranked' | 'practice'
+  launchConfig?: {
+    difficulty: ReversiDifficulty
+    playMode: 'ai' | 'local'
+    startNew: boolean
+    nonce: number
+  } | null
   onBackToHub: () => void
   onOpenSettings: () => void
   onOpenTutorial: () => void
@@ -44,25 +51,37 @@ interface ReversiBoardProps {
 }
 
 export function ReversiBoard({
+  matchKind = 'practice',
+  launchConfig = null,
   onBackToHub,
   onOpenSettings,
   onOpenTutorial,
   onGameComplete,
 }: ReversiBoardProps) {
   const initialSaved = useMemo(() => loadReversiState(), [])
-  const [state, setState] = useState<ReversiState>(
-    () => initialSaved?.state ?? createInitialReversiState(),
+  const [state, setState] = useState<ReversiState>(() =>
+    launchConfig?.startNew
+      ? createInitialReversiState()
+      : (initialSaved?.state ?? createInitialReversiState()),
   )
-  const [history, setHistory] = useState<ReversiState[]>(
-    () => initialSaved?.history ?? [],
+  const [history, setHistory] = useState<ReversiState[]>(() =>
+    launchConfig?.startNew ? [] : (initialSaved?.history ?? []),
   )
   const [difficulty, setDifficulty] = useState<ReversiDifficulty>(
-    () => initialSaved?.difficulty ?? 'medium',
+    () =>
+      launchConfig?.startNew
+        ? launchConfig.difficulty
+        : (initialSaved?.difficulty ?? launchConfig?.difficulty ?? 'medium'),
   )
   const [playMode, setPlayMode] = useState<'ai' | 'local'>(
-    () => initialSaved?.playMode ?? 'ai',
+    () =>
+      launchConfig?.startNew
+        ? launchConfig.playMode
+        : (initialSaved?.playMode ?? launchConfig?.playMode ?? 'ai'),
   )
   const [isAiThinking, setIsAiThinking] = useState(false)
+  const isRanked = matchKind === 'ranked' && playMode === 'ai'
+  const isMidGame = history.length > 0 && !state.gameOver
 
   useEffect(() => {
     writeStorage<PersistedReversi>(REVERSI_STORAGE_KEY, {
@@ -129,14 +148,14 @@ export function ReversiBoard({
     }
   }, [difficulty, playMode, state.board, state.gameOver, state.turn])
 
-  // Notify hub when an AI match completes
+  // Notify hub when a Ranked AI match completes
   useEffect(() => {
-    if (!state.gameOver || playMode !== 'ai' || reportedRef.current) return
+    if (!state.gameOver || !isRanked || reportedRef.current) return
     reportedRef.current = true
     const outcome: 'win' | 'loss' | 'draw' =
       state.winner === 'B' ? 'win' : state.winner === 'W' ? 'loss' : 'draw'
     onGameComplete?.(difficulty, outcome)
-  }, [difficulty, onGameComplete, playMode, state.gameOver, state.winner])
+  }, [difficulty, isRanked, onGameComplete, state.gameOver, state.winner])
 
   const validMoves = useMemo(
     () => (state.gameOver ? [] : getValidMoves(state.board, state.turn)),
@@ -255,6 +274,13 @@ export function ReversiBoard({
         </div>
 
         <div className="header-badges">
+          <span className={`pill ${isRanked ? 'pill-ok' : 'pill-offline'}`}>
+            {playMode === 'local'
+              ? '2P Local'
+              : isRanked
+                ? 'Ranked'
+                : 'Practice'}
+          </span>
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -336,6 +362,12 @@ export function ReversiBoard({
                   setPlayMode(e.target.value as 'ai' | 'local')
                   handleNewGame()
                 }}
+                disabled={isMidGame}
+                title={
+                  isMidGame
+                    ? 'Start a New Game to change mode'
+                    : undefined
+                }
                 aria-label="Play mode"
               >
                 <option value="ai">vs. Computer</option>
@@ -348,25 +380,32 @@ export function ReversiBoard({
                   onChange={(e) =>
                     setDifficulty(e.target.value as ReversiDifficulty)
                   }
-                  disabled={isAiThinking}
+                  disabled={isAiThinking || isMidGame}
+                  title={
+                    isMidGame
+                      ? 'Start a New Game to change difficulty'
+                      : undefined
+                  }
                   aria-label="Reversi difficulty"
                 >
-                  <option value="easy">Easy (D1)</option>
-                  <option value="medium">Medium (D3)</option>
-                  <option value="hard">Hard (D5)</option>
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="hard">Hard</option>
                 </select>
               )}
             </div>
 
             <div className="action-buttons">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={handleUndo}
-                disabled={history.length === 0}
-              >
-                Undo
-              </button>
+              {!isRanked && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleUndo}
+                  disabled={history.length === 0}
+                >
+                  Undo
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-primary"

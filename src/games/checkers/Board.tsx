@@ -38,6 +38,13 @@ function loadCheckersState(): PersistedCheckers | null {
 }
 
 interface CheckersBoardProps {
+  matchKind?: 'ranked' | 'practice'
+  launchConfig?: {
+    difficulty: CheckersDifficulty
+    playMode: 'ai' | 'local'
+    startNew: boolean
+    nonce: number
+  } | null
   onBackToHub: () => void
   onOpenSettings: () => void
   onOpenTutorial: () => void
@@ -48,26 +55,38 @@ interface CheckersBoardProps {
 }
 
 export function CheckersBoard({
+  matchKind = 'practice',
+  launchConfig = null,
   onBackToHub,
   onOpenSettings,
   onOpenTutorial,
   onGameComplete,
 }: CheckersBoardProps) {
   const initialSaved = useMemo(() => loadCheckersState(), [])
-  const [state, setState] = useState<CheckersState>(
-    () => initialSaved?.state ?? createInitialCheckersState(),
+  const [state, setState] = useState<CheckersState>(() =>
+    launchConfig?.startNew
+      ? createInitialCheckersState()
+      : (initialSaved?.state ?? createInitialCheckersState()),
   )
-  const [history, setHistory] = useState<CheckersState[]>(
-    () => initialSaved?.history ?? [],
+  const [history, setHistory] = useState<CheckersState[]>(() =>
+    launchConfig?.startNew ? [] : (initialSaved?.history ?? []),
   )
   const [selected, setSelected] = useState<CheckersCoord | null>(null)
   const [difficulty, setDifficulty] = useState<CheckersDifficulty>(
-    () => initialSaved?.difficulty ?? 'medium',
+    () =>
+      launchConfig?.startNew
+        ? launchConfig.difficulty
+        : (initialSaved?.difficulty ?? launchConfig?.difficulty ?? 'medium'),
   )
   const [playMode, setPlayMode] = useState<'ai' | 'local'>(
-    () => initialSaved?.playMode ?? 'ai',
+    () =>
+      launchConfig?.startNew
+        ? launchConfig.playMode
+        : (initialSaved?.playMode ?? launchConfig?.playMode ?? 'ai'),
   )
   const [isAiThinking, setIsAiThinking] = useState(false)
+  const isRanked = matchKind === 'ranked' && playMode === 'ai'
+  const isMidGame = history.length > 0 && !state.gameOver
 
   useEffect(() => {
     writeStorage<PersistedCheckers>(CHECKERS_STORAGE_KEY, {
@@ -140,11 +159,11 @@ export function CheckersBoard({
   }, [difficulty, playMode, state.board, state.gameOver, state.turn])
 
   useEffect(() => {
-    if (!state.gameOver || playMode !== 'ai' || reportedRef.current) return
+    if (!state.gameOver || !isRanked || reportedRef.current) return
     reportedRef.current = true
     const outcome: 'win' | 'loss' = state.winner === 'R' ? 'win' : 'loss'
     onGameComplete?.(difficulty, outcome)
-  }, [difficulty, onGameComplete, playMode, state.gameOver, state.winner])
+  }, [difficulty, isRanked, onGameComplete, state.gameOver, state.winner])
 
   const legalMoves = useMemo(
     () => (state.gameOver ? [] : getLegalCheckersMoves(state.board, state.turn)),
@@ -288,6 +307,13 @@ export function CheckersBoard({
         </div>
 
         <div className="header-badges">
+          <span className={`pill ${isRanked ? 'pill-ok' : 'pill-offline'}`}>
+            {playMode === 'local'
+              ? '2P Local'
+              : isRanked
+                ? 'Ranked'
+                : 'Practice'}
+          </span>
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -377,6 +403,12 @@ export function CheckersBoard({
                   setPlayMode(e.target.value as 'ai' | 'local')
                   handleNewGame()
                 }}
+                disabled={isMidGame}
+                title={
+                  isMidGame
+                    ? 'Start a New Game to change mode'
+                    : undefined
+                }
                 aria-label="Play mode"
               >
                 <option value="ai">vs. Computer</option>
@@ -389,25 +421,32 @@ export function CheckersBoard({
                   onChange={(e) =>
                     setDifficulty(e.target.value as CheckersDifficulty)
                   }
-                  disabled={isAiThinking}
+                  disabled={isAiThinking || isMidGame}
+                  title={
+                    isMidGame
+                      ? 'Start a New Game to change difficulty'
+                      : undefined
+                  }
                   aria-label="Checkers difficulty"
                 >
-                  <option value="easy">Easy (D2)</option>
-                  <option value="medium">Medium (D4)</option>
-                  <option value="hard">Hard (D6)</option>
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="hard">Hard</option>
                 </select>
               )}
             </div>
 
             <div className="action-buttons">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={handleUndo}
-                disabled={history.length === 0}
-              >
-                Undo
-              </button>
+              {!isRanked && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleUndo}
+                  disabled={history.length === 0}
+                >
+                  Undo
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-primary"

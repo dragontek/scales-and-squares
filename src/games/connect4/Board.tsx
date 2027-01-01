@@ -36,6 +36,13 @@ function loadConnect4State(): PersistedConnect4 | null {
 }
 
 interface Connect4BoardProps {
+  matchKind?: 'ranked' | 'practice'
+  launchConfig?: {
+    difficulty: Connect4Difficulty
+    playMode: 'ai' | 'local'
+    startNew: boolean
+    nonce: number
+  } | null
   onBackToHub: () => void
   onOpenSettings: () => void
   onOpenTutorial: () => void
@@ -46,26 +53,38 @@ interface Connect4BoardProps {
 }
 
 export function Connect4Board({
+  matchKind = 'practice',
+  launchConfig = null,
   onBackToHub,
   onOpenSettings,
   onOpenTutorial,
   onGameComplete,
 }: Connect4BoardProps) {
   const initialSaved = useMemo(() => loadConnect4State(), [])
-  const [state, setState] = useState<Connect4State>(
-    () => initialSaved?.state ?? createInitialConnect4State(),
+  const [state, setState] = useState<Connect4State>(() =>
+    launchConfig?.startNew
+      ? createInitialConnect4State()
+      : (initialSaved?.state ?? createInitialConnect4State()),
   )
-  const [history, setHistory] = useState<Connect4State[]>(
-    () => initialSaved?.history ?? [],
+  const [history, setHistory] = useState<Connect4State[]>(() =>
+    launchConfig?.startNew ? [] : (initialSaved?.history ?? []),
   )
   const [difficulty, setDifficulty] = useState<Connect4Difficulty>(
-    () => initialSaved?.difficulty ?? 'medium',
+    () =>
+      launchConfig?.startNew
+        ? launchConfig.difficulty
+        : (initialSaved?.difficulty ?? launchConfig?.difficulty ?? 'medium'),
   )
   const [playMode, setPlayMode] = useState<'ai' | 'local'>(
-    () => initialSaved?.playMode ?? 'ai',
+    () =>
+      launchConfig?.startNew
+        ? launchConfig.playMode
+        : (initialSaved?.playMode ?? launchConfig?.playMode ?? 'ai'),
   )
   const [hoverCol, setHoverCol] = useState<number | null>(null)
   const [isAiThinking, setIsAiThinking] = useState(false)
+  const isRanked = matchKind === 'ranked' && playMode === 'ai'
+  const isMidGame = history.length > 0 && !state.gameOver
 
   useEffect(() => {
     writeStorage<PersistedConnect4>(CONNECT4_STORAGE_KEY, {
@@ -132,12 +151,12 @@ export function Connect4Board({
   }, [difficulty, playMode, state.board, state.gameOver, state.turn])
 
   useEffect(() => {
-    if (!state.gameOver || playMode !== 'ai' || reportedRef.current) return
+    if (!state.gameOver || !isRanked || reportedRef.current) return
     reportedRef.current = true
     const outcome: 'win' | 'loss' | 'draw' =
       state.winner === 'R' ? 'win' : state.winner === 'Y' ? 'loss' : 'draw'
     onGameComplete?.(difficulty, outcome)
-  }, [difficulty, onGameComplete, playMode, state.gameOver, state.winner])
+  }, [difficulty, isRanked, onGameComplete, state.gameOver, state.winner])
 
   const winningSet = useMemo(() => {
     const set = new Set<string>()
@@ -238,6 +257,13 @@ export function Connect4Board({
         </div>
 
         <div className="header-badges">
+          <span className={`pill ${isRanked ? 'pill-ok' : 'pill-offline'}`}>
+            {playMode === 'local'
+              ? '2P Local'
+              : isRanked
+                ? 'Ranked'
+                : 'Practice'}
+          </span>
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -329,6 +355,12 @@ export function Connect4Board({
                   setPlayMode(e.target.value as 'ai' | 'local')
                   handleNewGame()
                 }}
+                disabled={isMidGame}
+                title={
+                  isMidGame
+                    ? 'Start a New Game to change mode'
+                    : undefined
+                }
                 aria-label="Play mode"
               >
                 <option value="ai">vs. Computer</option>
@@ -341,25 +373,32 @@ export function Connect4Board({
                   onChange={(e) =>
                     setDifficulty(e.target.value as Connect4Difficulty)
                   }
-                  disabled={isAiThinking}
+                  disabled={isAiThinking || isMidGame}
+                  title={
+                    isMidGame
+                      ? 'Start a New Game to change difficulty'
+                      : undefined
+                  }
                   aria-label="Connect Four difficulty"
                 >
-                  <option value="easy">Easy (D2)</option>
-                  <option value="medium">Medium (D4)</option>
-                  <option value="hard">Hard (D6)</option>
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="hard">Hard</option>
                 </select>
               )}
             </div>
 
             <div className="action-buttons">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={handleUndo}
-                disabled={history.length === 0}
-              >
-                Undo
-              </button>
+              {!isRanked && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleUndo}
+                  disabled={history.length === 0}
+                >
+                  Undo
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-primary"
