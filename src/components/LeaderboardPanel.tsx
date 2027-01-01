@@ -49,15 +49,35 @@ const GAME_GROUPS = [
 
 interface LeaderboardPanelProps {
   enabled: boolean
+  selectedGame?: 'chess' | 'reversi' | 'connect4' | 'checkers'
 }
 
-export function LeaderboardPanel({ enabled }: LeaderboardPanelProps) {
-  const [gameGroup, setGameGroup] = useState<string>('chess')
-  const [category, setCategory] = useState<LeaderboardCategory>('pvp')
-  const [sortBy, setSortBy] = useState<'wins' | 'rating'>('rating')
+export function LeaderboardPanel({
+  enabled,
+  selectedGame,
+}: LeaderboardPanelProps) {
+  const initialGroup =
+    GAME_GROUPS.find((g) => g.id === selectedGame) ?? GAME_GROUPS[0]
+  const [gameGroup, setGameGroup] = useState<string>(initialGroup.id)
+  const [category, setCategory] = useState<LeaderboardCategory>(
+    initialGroup.categories[0].id,
+  )
+  const [sortBy, setSortBy] = useState<'wins' | 'rating'>(
+    initialGroup.categories[0].id === 'pvp' ? 'rating' : 'wins',
+  )
   const [rows, setRows] = useState<LeaderboardStatRow[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!selectedGame || selectedGame === gameGroup) return
+    const found =
+      GAME_GROUPS.find((g) => g.id === selectedGame) ?? GAME_GROUPS[0]
+    const firstCat = found.categories[0].id
+    setGameGroup(found.id)
+    setCategory(firstCat)
+    setSortBy(firstCat === 'pvp' ? 'rating' : 'wins')
+  }, [gameGroup, selectedGame])
 
   const load = useCallback(
     async (cat: LeaderboardCategory, sort: 'wins' | 'rating') => {
