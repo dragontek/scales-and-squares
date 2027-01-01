@@ -1,5 +1,5 @@
-# Stage 1: Build the React + Vite PWA
-FROM node:26-alpine AS web-builder
+# Stage 1: Build the React + Vite PWA (always on host BUILDPLATFORM for speed)
+FROM --platform=$BUILDPLATFORM node:26-alpine AS web-builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -8,16 +8,19 @@ COPY public ./public
 COPY src ./src
 RUN VITE_BASE_PATH=/ npm run build
 
-# Stage 2: Compile PocketBase + Go extensions with embedded Vite dist/
-FROM golang:alpine AS go-builder
+# Stage 2: Cross-compile PocketBase + Go extensions with embedded Vite dist/
+FROM --platform=$BUILDPLATFORM golang:alpine AS go-builder
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 WORKDIR /src/server
 COPY server/go.mod server/go.sum ./
 RUN go mod download
 COPY server/ ./
 COPY --from=web-builder /app/dist ./web/dist
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/scales-and-squares .
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags="-s -w" -o /out/scales-and-squares .
 
-# Stage 3: Minimal production runtime
+# Stage 3: Minimal production runtime (target architecture)
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /pb
