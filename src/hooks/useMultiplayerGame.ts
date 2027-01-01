@@ -10,6 +10,37 @@ import {
   TABLES,
   tablesDB,
 } from '../lib/appwrite'
+import { readStorage, removeStorage, writeStorage } from '../lib/storage'
+
+const ACTIVE_GAME_STORAGE_KEY = 'ss-active-online-game-v1'
+
+export interface SavedOnlineGameRef {
+  gameId: string
+  roomCode: string | null
+}
+
+export function readSavedOnlineGame(): SavedOnlineGameRef | null {
+  const saved = readStorage<SavedOnlineGameRef | null>(
+    ACTIVE_GAME_STORAGE_KEY,
+    null,
+  )
+  return saved?.gameId ? saved : null
+}
+
+function syncRoomUrlParam(roomCode: string | null) {
+  if (typeof window === 'undefined') return
+  try {
+    const url = new URL(window.location.href)
+    if (roomCode) {
+      url.searchParams.set('room', roomCode)
+    } else {
+      url.searchParams.delete('room')
+    }
+    window.history.replaceState({}, '', url.toString())
+  } catch {
+    // Ignore history API errors in restricted environments
+  }
+}
 
 export interface SpectatorInfo {
   id: string
@@ -42,8 +73,28 @@ export function useMultiplayerGame(
   const [error, setError] = useState<string | null>(null)
 
   const activeGameId = activeGame?.$id ?? null
+  const activeRoomCode = activeGame?.roomCode ?? null
+  const activeGameStatus = activeGame?.status ?? null
+
+  // Persist active online game reference so page refresh / PWA reload drops right back in
+  useEffect(() => {
+    if (!activeGameId) return
+    if (activeGameStatus === 'abandoned') {
+      removeStorage(ACTIVE_GAME_STORAGE_KEY)
+      syncRoomUrlParam(null)
+      return
+    }
+    writeStorage<SavedOnlineGameRef>(ACTIVE_GAME_STORAGE_KEY, {
+      gameId: activeGameId,
+      roomCode: activeRoomCode,
+    })
+    if (activeRoomCode) {
+      syncRoomUrlParam(activeRoomCode)
+    }
+  }, [activeGameId, activeGameStatus, activeRoomCode])
 
   // Subscribe to live updates on the active online game row via Appwrite TablesDB Realtime
+  // and re-fetch whenever the mobile PWA returns to the foreground
   useEffect(() => {
     if (!isAppwriteConfigured || !activeGameId) return
 
@@ -68,8 +119,25 @@ export function useMultiplayerGame(
         }
       })
 
+    const refreshOnResume = () => {
+      if (document.visibilityState !== 'visible' || disposed) return
+      void tablesDB
+        .getRow<OnlineGameRow>({
+          databaseId: APPWRITE_DB_ID,
+          tableId: TABLES.GAMES,
+          rowId: activeGameId,
+        })
+        .then((latest) => {
+          if (!disposed) setActiveGame(latest)
+        })
+        .catch(() => {})
+    }
+
+    document.addEventListener('visibilitychange', refreshOnResume)
+
     return () => {
       disposed = true
+      document.removeEventListener('visibilitychange', refreshOnResume)
       if (cleanup) {
         void cleanup()
       }
@@ -292,7 +360,38 @@ export function useMultiplayerGame(
     [activeGame],
   )
 
+  const restoreGame = useCallback(
+    async (gameId: string): Promise<OnlineGameRow | null> => {
+      if (!isAppwriteConfigured || !gameId) return null
+      setIsBusy(true)
+      setError(null)
+      try {
+        const game = await tablesDB.getRow<OnlineGameRow>({
+          databaseId: APPWRITE_DB_ID,
+          tableId: TABLES.GAMES,
+          rowId: gameId,
+        })
+        if (game.status === 'abandoned') {
+          removeStorage(ACTIVE_GAME_STORAGE_KEY)
+          syncRoomUrlParam(null)
+          return null
+        }
+        setActiveGame(game)
+        return game
+      } catch {
+        removeStorage(ACTIVE_GAME_STORAGE_KEY)
+        syncRoomUrlParam(null)
+        return null
+      } finally {
+        setIsBusy(false)
+      }
+    },
+    [],
+  )
+
   const leaveOnlineGame = useCallback(() => {
+    removeStorage(ACTIVE_GAME_STORAGE_KEY)
+    syncRoomUrlParam(null)
     setActiveGame(null)
     setError(null)
   }, [])
@@ -331,6 +430,7 @@ export function useMultiplayerGame(
     submitOnlineMove,
     resignOnlineGame,
     challengeWinner,
+    restoreGame,
     leaveOnlineGame,
   }
 }

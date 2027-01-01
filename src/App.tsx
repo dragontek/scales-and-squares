@@ -10,7 +10,11 @@ import { type EngineEvaluation, useStockfish } from './hooks/useStockfish'
 import { useLocalCoach } from './hooks/useLocalCoach'
 import { useKokoroTTS } from './hooks/useKokoroTTS'
 import { useAppwriteAuth } from './hooks/useAppwriteAuth'
-import { useMultiplayerGame } from './hooks/useMultiplayerGame'
+import {
+  readSavedOnlineGame,
+  useMultiplayerGame,
+} from './hooks/useMultiplayerGame'
+import { readStorage, writeStorage } from './lib/storage'
 import { useInstallPrompt } from './hooks/useInstallPrompt'
 import { classicPieces } from './components/ClassicPieces'
 import { SplashScreen } from './components/SplashScreen'
@@ -253,37 +257,108 @@ function parseOnlineMoves(movesJson: string): string[] {
   }
 }
 
-const INITIAL_SNAPSHOT: GameSnapshot = createSnapshot(new Chess())
+const APP_STATE_STORAGE_KEY = 'ss-app-state-v1'
+const CHESS_AI_STORAGE_KEY = 'ss-chess-ai-v1'
+
+interface PersistedAppState {
+  screen: 'start' | HubGameId
+  selectedGame: HubGameId
+  gameMode: 'ai' | 'pvp'
+  difficultyId: string
+  showNotation: boolean
+  connectionMode: 'online' | 'offline'
+}
+
+interface PersistedChessAi {
+  moves: string[]
+}
+
+function loadSavedChessGame(): Chess {
+  const chess = new Chess()
+  const saved = readStorage<PersistedChessAi | null>(CHESS_AI_STORAGE_KEY, null)
+  if (saved && Array.isArray(saved.moves)) {
+    for (const san of saved.moves) {
+      if (typeof san !== 'string') break
+      try {
+        chess.move(san)
+      } catch {
+        break
+      }
+    }
+  }
+  return chess
+}
 
 function App() {
+  const savedAppState = useMemo(
+    () => readStorage<Partial<PersistedAppState> | null>(APP_STATE_STORAGE_KEY, null),
+    [],
+  )
+  const savedOnlineRef = useMemo(() => readSavedOnlineGame(), [])
+
   // Keep Chess instance in a ref to preserve full move history, undo, and repetition state
-  const gameRef = useRef<Chess>(new Chess())
+  const [initialChess] = useState<Chess>(loadSavedChessGame)
+  const gameRef = useRef<Chess>(initialChess)
   const gameSessionRef = useRef(0)
   const preMoveEvalRef = useRef<EngineEvaluation | null>(null)
+  const restoredOnlineRef = useRef(false)
 
   const [initialRoomCode] = useState(getInitialRoomCode)
-  const [showSplash, setShowSplash] = useState(true)
-  const [selectedGame, setSelectedGame] = useState<HubGameId>('chess')
-  const [screen, setScreen] = useState<'start' | HubGameId>('start')
-  const [gameMode, setGameMode] = useState<'ai' | 'pvp'>('ai')
+  const initialScreen: 'start' | HubGameId = savedOnlineRef
+    ? 'chess'
+    : (savedAppState?.screen ?? 'start')
+  const [showSplash, setShowSplash] = useState(
+    () => initialScreen === 'start' && !initialRoomCode,
+  )
+  const [selectedGame, setSelectedGame] = useState<HubGameId>(
+    () => savedOnlineRef ? 'chess' : (savedAppState?.selectedGame ?? 'chess'),
+  )
+  const [screen, setScreen] = useState<'start' | HubGameId>(initialScreen)
+  const [gameMode, setGameMode] = useState<'ai' | 'pvp'>(() =>
+    savedOnlineRef ? 'pvp' : (savedAppState?.gameMode ?? 'ai'),
+  )
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [tutorialOpen, setTutorialOpen] = useState(false)
   const [tutorialGame, setTutorialGame] = useState<HubGameId>('chess')
-  const [showNotation, setShowNotation] = useState(true)
+  const [showNotation, setShowNotation] = useState(
+    () => savedAppState?.showNotation ?? true,
+  )
 
-  const [snapshot, setSnapshot] = useState<GameSnapshot>(INITIAL_SNAPSHOT)
+  const [snapshot, setSnapshot] = useState<GameSnapshot>(() =>
+    createSnapshot(initialChess),
+  )
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null)
   const [legalTargets, setLegalTargets] = useState<LegalTarget[]>([])
-  const [difficultyId, setDifficultyId] = useState<string>('casual')
+  const [difficultyId, setDifficultyId] = useState<string>(
+    () => savedAppState?.difficultyId ?? 'casual',
+  )
   const [evalLabel, setEvalLabel] = useState<string>('0.0')
   const [networkOnline, setNetworkOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   )
   const [connectionMode, setConnectionMode] = useState<'online' | 'offline'>(
-    'online',
+    () => savedAppState?.connectionMode ?? 'online',
   )
   const recordedAiSessionRef = useRef<number>(-1)
+
+  useEffect(() => {
+    writeStorage<PersistedAppState>(APP_STATE_STORAGE_KEY, {
+      screen,
+      selectedGame,
+      gameMode,
+      difficultyId,
+      showNotation,
+      connectionMode,
+    })
+  }, [
+    connectionMode,
+    difficultyId,
+    gameMode,
+    screen,
+    selectedGame,
+    showNotation,
+  ])
 
   const difficulty = useMemo(
     () => DIFFICULTIES.find((d) => d.id === difficultyId) ?? DIFFICULTIES[1],
@@ -388,8 +463,52 @@ function App() {
     submitOnlineMove,
     resignOnlineGame,
     challengeWinner,
+    restoreGame,
     leaveOnlineGame,
   } = useMultiplayerGame(userId, handleMatchFound)
+
+  // Automatically restore an active online room after page refresh / PWA reload
+  useEffect(() => {
+    if (
+      restoredOnlineRef.current ||
+      !savedOnlineRef ||
+      !effectiveOnline ||
+      !isAppwriteConfigured
+    ) {
+      return
+    }
+    restoredOnlineRef.current = true
+    let cancelled = false
+
+    const resumeRoom = async () => {
+      if (!userId) {
+        const auth = await ensureSignedIn()
+        if (!auth || cancelled) return
+      }
+      const restored = await restoreGame(savedOnlineRef.gameId)
+      if (cancelled) return
+      if (restored) {
+        setSelectedGame('chess')
+        setGameMode('pvp')
+        setScreen('chess')
+      } else {
+        setGameMode('ai')
+        setScreen('start')
+      }
+    }
+
+    void resumeRoom()
+    return () => {
+      cancelled = true
+    }
+  }, [
+    effectiveOnline,
+    ensureSignedIn,
+    isAppwriteConfigured,
+    restoreGame,
+    savedOnlineRef,
+    userId,
+  ])
 
   useEffect(() => {
     const handleOnline = () => setNetworkOnline(true)
@@ -403,7 +522,11 @@ function App() {
   }, [])
 
   const syncFromGame = useCallback(() => {
-    setSnapshot(createSnapshot(gameRef.current))
+    const game = gameRef.current!
+    setSnapshot(createSnapshot(game))
+    writeStorage<PersistedChessAi>(CHESS_AI_STORAGE_KEY, {
+      moves: game.history(),
+    })
   }, [])
 
   const clearSelection = useCallback(() => {
@@ -424,11 +547,45 @@ function App() {
 
   useEffect(() => {
     if (!isEngineReady || gameMode !== 'ai') return
-    const game = gameRef.current
-    if (game.turn() === 'w' && !game.isGameOver()) {
+    const game = gameRef.current!
+    if (game.isGameOver()) return
+    if (game.turn() === 'w') {
       void primePreMoveEval(game.fen(), gameSessionRef.current)
+      return
     }
-  }, [gameMode, isEngineReady, primePreMoveEval])
+    // If the user refreshed while it was Stockfish's turn, resume Black's move
+    const session = gameSessionRef.current
+    const fen = game.fen()
+    void askForMove(fen, difficulty.skillLevel, difficulty.depth).then(
+      (reply) => {
+        if (!reply?.bestMove || session !== gameSessionRef.current) return
+        if (game.turn() !== 'b' || game.isGameOver()) return
+        const from = reply.bestMove.slice(0, 2)
+        const to = reply.bestMove.slice(2, 4)
+        const promotion =
+          reply.bestMove.length > 4 ? reply.bestMove[4] : undefined
+        try {
+          const blackMove = game.move({ from, to, promotion })
+          if (blackMove) {
+            syncFromGame()
+            if (!game.isGameOver()) {
+              void primePreMoveEval(game.fen(), session)
+            }
+          }
+        } catch {
+          // Ignore invalid move if state changed concurrently
+        }
+      },
+    )
+  }, [
+    askForMove,
+    difficulty.depth,
+    difficulty.skillLevel,
+    gameMode,
+    isEngineReady,
+    primePreMoveEval,
+    syncFromGame,
+  ])
 
   const handleAfterPlayerMove = useCallback(
     async (
