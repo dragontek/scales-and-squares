@@ -1,5 +1,5 @@
 # Stage 1: Build the React + Vite PWA
-FROM node:22-alpine AS web-builder
+FROM node:26-alpine AS web-builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
