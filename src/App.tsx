@@ -1687,7 +1687,7 @@ function App() {
                           <li key={entry.id} className="comment-item">
                             <div className="comment-top">
                               <span className="comment-move">
-                                {entry.moveSan}
+                                {entry.moveLabel}
                               </span>
                               <span
                                 className={`quality-pill quality-${entry.quality}`}
@@ -1697,9 +1697,9 @@ function App() {
                               <span className="comment-eval">
                                 {entry.evalLabel}
                               </span>
-                              {entry.bestMoveSan && (
+                              {entry.bestMoveLabel && (
                                 <span className="comment-best">
-                                  Best: {entry.bestMoveSan}
+                                  Better: {entry.bestMoveLabel}
                                 </span>
                               )}
                               {ttsStatus === 'ready' && (
@@ -1707,7 +1707,7 @@ function App() {
                                   type="button"
                                   className="btn-speak"
                                   onClick={() => speak(entry.text)}
-                                  aria-label={`Speak comment for ${entry.moveSan}`}
+                                  aria-label={`Speak comment for ${entry.moveLabel}`}
                                   title="Speak comment"
                                 >
                                   🔊

@@ -734,7 +734,7 @@ def main(context):
                     "messages": [
                         {
                             "role": "system",
-                            "content": "You are a sharp, warm British chess coach at an old English pub. Use ONLY the Stockfish verdict and board facts given—never invent captures, checks, or squares. Vary your phrasing every move. Reply with 1 concise plain-text sentence (under 24 words, no quotes, no markdown).",
+                            "content": "You are a warm, beginner-friendly British chess coach at an old English pub. Use ONLY the facts given—never invent captures, checks, or squares. Speak in plain everyday English: NEVER use chess notation like Bxh3, Nxe5, or O-O; always name the piece and square. Vary your phrasing every move. Reply with 1 concise plain-text sentence (under 24 words, no quotes, no markdown).",
                         },
                         {"role": "user", "content": prompt},
                     ],

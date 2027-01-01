@@ -30,9 +30,11 @@ export type CoachStatus = 'idle' | 'loading' | 'ready' | 'error'
 export interface CoachComment {
   id: string
   moveSan: string
+  moveLabel: string
   quality: MoveQuality
   evalLabel: string
   bestMoveSan: string | null
+  bestMoveLabel: string | null
   text: string
   source: 'llm' | 'online' | 'stockfish'
 }
@@ -42,27 +44,26 @@ function buildGroundedPrompt(
   recentComments: string[],
 ): string {
   const lines = [
-    `Move played by White: ${analysis.moveSan}`,
+    `Move played by White: ${analysis.movePlain}`,
     `Facts: ${analysis.moveFacts.join('; ')}`,
     `Game phase: ${analysis.phase} | ${analysis.materialSummary}`,
-    `Recent moves: ${analysis.recentMoves.join(' ')}`,
-    `Stockfish verdict: ${analysis.quality.toUpperCase()} (eval now ${analysis.evalLabel}${
+    `Stockfish verdict: ${analysis.quality.toUpperCase()}${
       analysis.deltaPawns !== null
-        ? `, change ${analysis.deltaPawns >= 0 ? '+' : ''}${analysis.deltaPawns.toFixed(1)} pawns`
+        ? ` (change ${analysis.deltaPawns >= 0 ? '+' : ''}${analysis.deltaPawns.toFixed(1)} pawns)`
         : ''
-    })`,
+    }`,
   ]
 
-  if (analysis.bestMoveSan) {
-    lines.push(`Stockfish preferred instead: ${analysis.bestMoveSan}`)
+  if (analysis.bestMovePlain) {
+    lines.push(`Stronger alternative: ${analysis.bestMovePlain}`)
   }
   if (
-    analysis.refutationSan &&
+    analysis.refutationPlain &&
     (analysis.quality === 'inaccuracy' ||
       analysis.quality === 'mistake' ||
       analysis.quality === 'blunder')
   ) {
-    lines.push(`Black's strongest reply to watch for: ${analysis.refutationSan}`)
+    lines.push(`Black's strongest reply to watch for: ${analysis.refutationPlain}`)
   }
   if (recentComments.length > 0) {
     lines.push(
@@ -71,7 +72,7 @@ function buildGroundedPrompt(
   }
 
   lines.push(
-    'Give 1 natural, specific coaching sentence (under 24 words) grounded strictly in the facts above.',
+    'Give 1 natural, beginner-friendly coaching sentence (under 24 words) in plain English. NEVER use algebraic notation like Bxh3, Nxe5, or O-O; always refer to pieces by full name (bishop, knight, pawn, queen, rook, king).',
   )
   return lines.join('\n')
 }
@@ -219,9 +220,11 @@ export function useLocalCoach() {
             {
               id: entryId,
               moveSan: analysis.moveSan,
+              moveLabel: analysis.moveLabel,
               quality: analysis.quality,
               evalLabel: analysis.evalLabel,
               bestMoveSan: analysis.bestMoveSan,
+              bestMoveLabel: analysis.bestMoveLabel,
               text,
               source: comment?.trim() ? 'online' : 'stockfish',
             },
@@ -239,9 +242,11 @@ export function useLocalCoach() {
               {
                 id: entryId,
                 moveSan: analysis.moveSan,
+                moveLabel: analysis.moveLabel,
                 quality: analysis.quality,
                 evalLabel: analysis.evalLabel,
                 bestMoveSan: analysis.bestMoveSan,
+                bestMoveLabel: analysis.bestMoveLabel,
                 text: analysis.fallbackSummary,
                 source: 'stockfish',
               },
@@ -264,9 +269,11 @@ export function useLocalCoach() {
           {
             id: entryId,
             moveSan: analysis.moveSan,
+            moveLabel: analysis.moveLabel,
             quality: analysis.quality,
             evalLabel: analysis.evalLabel,
             bestMoveSan: analysis.bestMoveSan,
+            bestMoveLabel: analysis.bestMoveLabel,
             text: analysis.fallbackSummary,
             source: 'stockfish',
           },
@@ -283,7 +290,7 @@ export function useLocalCoach() {
             {
               role: 'system',
               content:
-                'You are a sharp, warm British chess coach at an old English pub. Use ONLY the Stockfish verdict and board facts given—never invent captures, checks, or squares. Vary your phrasing every move. Reply with 1 concise plain-text sentence (no quotes, no markdown, no preamble).',
+                'You are a warm, beginner-friendly British chess coach at an old English pub. Use ONLY the facts given—never invent captures, checks, or squares. Speak in plain everyday English: NEVER use chess notation like Bxh3, Nxe5, or O-O; always name the piece and square (e.g. "your bishop to h3", "castling kingside"). Vary your phrasing every move. Reply with 1 concise plain-text sentence (no quotes, no markdown, no preamble).',
             },
             {
               role: 'user',
@@ -310,9 +317,11 @@ export function useLocalCoach() {
           {
             id: entryId,
             moveSan: analysis.moveSan,
+            moveLabel: analysis.moveLabel,
             quality: analysis.quality,
             evalLabel: analysis.evalLabel,
             bestMoveSan: analysis.bestMoveSan,
+            bestMoveLabel: analysis.bestMoveLabel,
             text,
             source: raw ? 'llm' : 'stockfish',
           },

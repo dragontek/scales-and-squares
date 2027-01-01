@@ -5,13 +5,18 @@ export type MoveQuality = 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder'
 
 export interface MoveAnalysis {
   moveSan: string
+  moveLabel: string
+  movePlain: string
   quality: MoveQuality
   evalLabel: string
   evalCp: number | null
   mate: number | null
   deltaPawns: number | null
   bestMoveSan: string | null
+  bestMoveLabel: string | null
+  bestMovePlain: string | null
   refutationSan: string | null
+  refutationPlain: string | null
   phase: 'opening' | 'middlegame' | 'endgame'
   materialSummary: string
   moveFacts: string[]
@@ -37,18 +42,76 @@ const PIECE_VALUES: Record<PieceSymbol, number> = {
   k: 0,
 }
 
-export function uciToSan(fen: string, uci: string | null | undefined): string | null {
+function capitalize(text: string): string {
+  return text ? `${text[0].toUpperCase()}${text.slice(1)}` : text
+}
+
+/** Short beginner-friendly badge label, e.g. "Bishop takes h3" or "Castle kingside" */
+export function formatShortMoveLabel(move: Move): string {
+  if (move.san === 'O-O' || move.san === 'O-O+' || move.san === 'O-O#') {
+    return 'Castle kingside'
+  }
+  if (move.san === 'O-O-O' || move.san === 'O-O-O+' || move.san === 'O-O-O#') {
+    return 'Castle queenside'
+  }
+  const piece = capitalize(PIECE_NAMES[move.piece])
+  if (move.promotion) {
+    return `Pawn to ${move.to} (${PIECE_NAMES[move.promotion]})`
+  }
+  if (move.captured) {
+    return `${piece} takes ${move.to}`
+  }
+  return `${piece} to ${move.to}`
+}
+
+/** Natural spoken English phrase for a move, suitable for beginners and TTS */
+export function formatNaturalMove(
+  move: Move,
+  perspective: 'player' | 'opponent',
+): string {
+  const actor = perspective === 'player' ? 'your' : 'their'
+  const target = perspective === 'player' ? 'their' : 'your'
+
+  if (move.san.startsWith('O-O-O')) {
+    return 'castling queenside'
+  }
+  if (move.san.startsWith('O-O')) {
+    return 'castling kingside'
+  }
+
+  const pieceName = PIECE_NAMES[move.piece]
+  if (move.promotion) {
+    const promoName = PIECE_NAMES[move.promotion]
+    if (move.captured) {
+      return `capturing on ${move.to} and promoting to a ${promoName}`
+    }
+    return `promoting ${actor} pawn to a ${promoName} on ${move.to}`
+  }
+
+  if (move.captured) {
+    const capturedName = PIECE_NAMES[move.captured]
+    return `taking ${target} ${capturedName} on ${move.to} with ${actor} ${pieceName}`
+  }
+
+  const verb = move.piece === 'p' ? 'pushing' : 'moving'
+  return `${verb} ${actor} ${pieceName} to ${move.to}`
+}
+
+function uciToMove(fen: string, uci: string | null | undefined): Move | null {
   if (!uci || uci.length < 4) return null
   try {
     const temp = new Chess(fen)
     const from = uci.slice(0, 2)
     const to = uci.slice(2, 4)
     const promotion = uci.length > 4 ? uci[4] : undefined
-    const move = temp.move({ from, to, promotion })
-    return move ? move.san : null
+    return temp.move({ from, to, promotion }) ?? null
   } catch {
     return null
   }
+}
+
+export function uciToSan(fen: string, uci: string | null | undefined): string | null {
+  return uciToMove(fen, uci)?.san ?? null
 }
 
 export function formatEvalLabel(evalCp: number | null, mate: number | null): string {
@@ -156,9 +219,21 @@ export function buildMoveAnalysis(params: {
   const mate = postEval?.mate ?? null
   const evalLabel = formatEvalLabel(evalCp, mate)
 
-  const bestMoveSan =
-    quality === 'best' ? null : uciToSan(preFen, preEval?.bestMove)
-  const refutationSan = uciToSan(postFen, postEval?.pv?.[0])
+  const bestMoveObj =
+    quality === 'best' ? null : uciToMove(preFen, preEval?.bestMove)
+  const refutationObj = uciToMove(postFen, postEval?.pv?.[0])
+
+  const moveLabel = formatShortMoveLabel(move)
+  const movePlain = formatNaturalMove(move, 'player')
+  const bestMoveSan = bestMoveObj?.san ?? null
+  const bestMoveLabel = bestMoveObj ? formatShortMoveLabel(bestMoveObj) : null
+  const bestMovePlain = bestMoveObj
+    ? formatNaturalMove(bestMoveObj, 'player')
+    : null
+  const refutationSan = refutationObj?.san ?? null
+  const refutationPlain = refutationObj
+    ? formatNaturalMove(refutationObj, 'opponent')
+    : null
 
   const history = gameAfterMove.history()
   const recentMoves = history.slice(-6)
@@ -168,13 +243,13 @@ export function buildMoveAnalysis(params: {
   )
 
   const moveFacts: string[] = []
-  if (move.san === 'O-O') {
-    moveFacts.push('Castled kingside to tuck the king to safety')
-  } else if (move.san === 'O-O-O') {
+  if (move.san.startsWith('O-O-O')) {
     moveFacts.push('Castled queenside')
+  } else if (move.san.startsWith('O-O')) {
+    moveFacts.push('Castled kingside to tuck the king to safety')
   } else {
     moveFacts.push(
-      `Moved ${PIECE_NAMES[move.piece]} from ${move.from} to ${move.to}`,
+      `Moved your ${PIECE_NAMES[move.piece]} from ${move.from} to ${move.to}`,
     )
   }
 
@@ -192,33 +267,38 @@ export function buildMoveAnalysis(params: {
 
   const dropText =
     deltaPawns !== null && deltaPawns < -0.5
-      ? ` (drops ${Math.abs(deltaPawns).toFixed(1)} pawns)`
+      ? ` (costs about ${Math.abs(deltaPawns).toFixed(1)} pawns of advantage)`
       : ''
 
   let fallbackSummary: string
   if (gameAfterMove.isCheckmate()) {
-    fallbackSummary = `Checkmate with ${move.san}! Clean finish.`
+    fallbackSummary = `Checkmate! ${capitalize(movePlain)} sealed the win cleanly.`
   } else if (quality === 'best') {
-    fallbackSummary = `Strong choice — ${move.san} matches Stockfish's top line (${evalLabel}).`
+    fallbackSummary = `Great choice — ${movePlain} was the strongest move on the board.`
   } else if (quality === 'good') {
-    fallbackSummary = `Solid move (${evalLabel})${bestMoveSan ? `; ${bestMoveSan} was a touch sharper.` : '.'}`
+    fallbackSummary = `Solid move${bestMovePlain ? `, though ${bestMovePlain} was a touch sharper.` : '.'}`
   } else if (quality === 'inaccuracy') {
-    fallbackSummary = `Slight inaccuracy${dropText}${bestMoveSan ? ` — ${bestMoveSan} kept better control.` : '.'}`
+    fallbackSummary = `Small slip${dropText}${bestMovePlain ? ` — ${bestMovePlain} kept better control.` : '.'}`
   } else if (quality === 'mistake') {
-    fallbackSummary = `Mistake${dropText}${bestMoveSan ? `; ${bestMoveSan} was much stronger here` : ''}${refutationSan ? ` (watch out for ${refutationSan}).` : '.'}`
+    fallbackSummary = `Careful there${dropText}${bestMovePlain ? ` — ${bestMovePlain} was much stronger` : ''}${refutationPlain ? `, and watch out for Black ${refutationPlain}.` : '.'}`
   } else {
-    fallbackSummary = `Blunder${dropText}${bestMoveSan ? ` — ${bestMoveSan} was needed` : ''}${refutationSan ? `; Black can punish with ${refutationSan}.` : '.'}`
+    fallbackSummary = `Tough break${dropText}${bestMovePlain ? ` — ${bestMovePlain} was needed here` : ''}${refutationPlain ? `, because Black can answer by ${refutationPlain}.` : '.'}`
   }
 
   return {
     moveSan: move.san,
+    moveLabel,
+    movePlain,
     quality,
     evalLabel,
     evalCp,
     mate,
     deltaPawns,
     bestMoveSan,
+    bestMoveLabel,
+    bestMovePlain,
     refutationSan,
+    refutationPlain,
     phase,
     materialSummary,
     moveFacts,
