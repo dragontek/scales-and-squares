@@ -502,21 +502,6 @@ export function StartScreen({
                   </button>
                 )}
               </div>
-            ) : selectedGame !== 'chess' ? (
-              <div className="hub-gate-box">
-                <p>
-                  Online PvP rooms for <strong>{activeGameMeta.name}</strong> are
-                  coming soon! You can play Ranked Solo or Pass-and-Play in the{' '}
-                  <strong>Play</strong> tab right now.
-                </p>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setHubTab('play')}
-                >
-                  Go to Play Tab
-                </button>
-              </div>
             ) : (
               <>
                 {multiplayerError && (
@@ -532,7 +517,7 @@ export function StartScreen({
                     disabled={actionDisabled || isSearchingMatch}
                     onClick={onCreateRoom}
                   >
-                    Create Room
+                    Create {activeGameMeta.name} Room
                   </button>
 
                   {isSearchingMatch ? (
@@ -589,11 +574,16 @@ export function StartScreen({
                             : room.status === 'active'
                               ? 'In Progress'
                               : 'Finished'
+                        const roomGameMeta =
+                          GAMES.find((g) => g.id === room.gameType) ?? GAMES[0]
                         return (
                           <li key={room.gameId} className="recent-room-item">
                             <div className="recent-room-info">
                               <div className="recent-room-top">
                                 <strong className="recent-room-code">
+                                  <span aria-hidden="true">
+                                    {roomGameMeta.icon}
+                                  </span>{' '}
                                   {room.roomCode || 'Quick Match'}
                                 </strong>
                                 {room.createdByMe && (
@@ -606,7 +596,7 @@ export function StartScreen({
                                 </span>
                               </div>
                               <span className="recent-room-players">
-                                {room.whiteName} vs{' '}
+                                {roomGameMeta.name} · {room.whiteName} vs{' '}
                                 {room.blackName || 'Open seat'}
                               </span>
                             </div>

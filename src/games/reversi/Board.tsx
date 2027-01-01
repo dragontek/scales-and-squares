@@ -10,6 +10,12 @@ import {
 import type { ReversiDifficulty } from './ai'
 import { readStorage, writeStorage } from '../../lib/storage'
 import { playSoundEffect } from '../../lib/soundEffects'
+import {
+  getOnlineTabletopStatus,
+  OnlineControlsBar,
+  OnlineWaitingBanner,
+  type TabletopOnlineProps,
+} from '../../components/TabletopOnlineChrome'
 
 const REVERSI_STORAGE_KEY = 'ss-reversi-state-v1'
 
@@ -35,6 +41,7 @@ function loadReversiState(): PersistedReversi | null {
 
 interface ReversiBoardProps {
   matchKind?: 'ranked' | 'practice'
+  online?: TabletopOnlineProps | null
   launchConfig?: {
     difficulty: ReversiDifficulty
     playMode: 'ai' | 'local'
@@ -52,6 +59,7 @@ interface ReversiBoardProps {
 
 export function ReversiBoard({
   matchKind = 'practice',
+  online = null,
   launchConfig = null,
   onBackToHub,
   onOpenSettings,
@@ -80,8 +88,33 @@ export function ReversiBoard({
         : (initialSaved?.playMode ?? launchConfig?.playMode ?? 'ai'),
   )
   const [isAiThinking, setIsAiThinking] = useState(false)
-  const isRanked = matchKind === 'ranked' && playMode === 'ai'
-  const isMidGame = history.length > 0 && !state.gameOver
+  const isRanked = !online && matchKind === 'ranked' && playMode === 'ai'
+  const isMidGame = !online && history.length > 0 && !state.gameOver
+
+  const onlineState = useMemo<ReversiState | null>(() => {
+    if (!online?.game.stateJson) return null
+    try {
+      return JSON.parse(online.game.stateJson) as ReversiState
+    } catch {
+      return createInitialReversiState()
+    }
+  }, [online?.game.stateJson])
+
+  const displayState = online ? (onlineState ?? createInitialReversiState()) : state
+  const lastOnlineMoveRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!online) {
+      lastOnlineMoveRef.current = null
+      return
+    }
+    const key = `${online.game.$id}:${online.game.lastMoveAt}`
+    const prev = lastOnlineMoveRef.current
+    lastOnlineMoveRef.current = key
+    if (prev && prev.startsWith(`${online.game.$id}:`) && prev !== key) {
+      playSoundEffect(displayState.gameOver ? 'gameover' : 'flip')
+    }
+  }, [displayState.gameOver, online])
 
   useEffect(() => {
     writeStorage<PersistedReversi>(REVERSI_STORAGE_KEY, {
@@ -128,7 +161,7 @@ export function ReversiBoard({
 
   // Trigger AI move whenever it is White's turn in vs-Computer mode
   useEffect(() => {
-    if (playMode !== 'ai' || state.gameOver || state.turn !== 'W') return
+    if (online || playMode !== 'ai' || state.gameOver || state.turn !== 'W') return
     const worker = workerRef.current
     if (!worker) return
 
@@ -158,8 +191,11 @@ export function ReversiBoard({
   }, [difficulty, isRanked, onGameComplete, state.gameOver, state.winner])
 
   const validMoves = useMemo(
-    () => (state.gameOver ? [] : getValidMoves(state.board, state.turn)),
-    [state.board, state.gameOver, state.turn],
+    () =>
+      displayState.gameOver
+        ? []
+        : getValidMoves(displayState.board, displayState.turn),
+    [displayState.board, displayState.gameOver, displayState.turn],
   )
 
   const validMoveSet = useMemo(() => {
@@ -172,16 +208,33 @@ export function ReversiBoard({
 
   const flippedSet = useMemo(() => {
     const set = new Set<string>()
-    for (const f of state.lastFlips) {
+    for (const f of displayState.lastFlips) {
       set.add(`${f.row}-${f.col}`)
     }
     return set
-  }, [state.lastFlips])
+  }, [displayState.lastFlips])
 
-  const counts = useMemo(() => countDiscs(state.board), [state.board])
+  const counts = useMemo(
+    () => countDiscs(displayState.board),
+    [displayState.board],
+  )
+
+  const canOnlineMove = Boolean(
+    online &&
+      online.game.status === 'active' &&
+      online.myColor &&
+      online.game.turn === online.myColor &&
+      !online.isBusy,
+  )
 
   const handleCellClick = useCallback(
     (row: number, col: number) => {
+      if (online) {
+        if (!canOnlineMove) return
+        if (!validMoveSet.has(`${row}-${col}`)) return
+        void online.onSubmitMove({ row, col })
+        return
+      }
       if (state.gameOver || isAiThinking) return
       if (playMode === 'ai' && state.turn !== 'B') return
 
@@ -192,7 +245,7 @@ export function ReversiBoard({
       setHistory((prev) => [...prev, state])
       setState(next)
     },
-    [isAiThinking, playMode, state],
+    [canOnlineMove, isAiThinking, online, playMode, state, validMoveSet],
   )
 
   const handleUndo = useCallback(() => {
@@ -226,7 +279,9 @@ export function ReversiBoard({
     setState(createInitialReversiState())
   }, [])
 
-  const statusText = state.gameOver
+  const statusText = online
+    ? getOnlineTabletopStatus(online.game, online.myColor, 'Black', 'White')
+    : state.gameOver
     ? state.winner === 'draw'
       ? `Draw — ${counts.black} to ${counts.white}`
       : state.winner === 'B'
@@ -267,20 +322,42 @@ export function ReversiBoard({
           <div>
             <h1>Reversi</h1>
             <p className="subtitle">
-              Scales &amp; Squares ·{' '}
-              {playMode === 'ai' ? `vs. House (${difficulty})` : 'Pass & Play'}
+              {online
+                ? `${online.game.whiteName} vs. ${online.game.blackName ?? 'Waiting...'}`
+                : `Scales & Squares · ${playMode === 'ai' ? `vs. House (${difficulty})` : 'Pass & Play'}`}
             </p>
           </div>
         </div>
 
         <div className="header-badges">
-          <span className={`pill ${isRanked ? 'pill-ok' : 'pill-offline'}`}>
-            {playMode === 'local'
-              ? '2P Local'
-              : isRanked
-                ? 'Ranked'
-                : 'Practice'}
-          </span>
+          {online ? (
+            <>
+              <span className="pill pill-ok">
+                {online.myRole === 'spectator'
+                  ? 'Spectating'
+                  : online.game.isRated
+                    ? 'Rated PvP'
+                    : 'Room PvP'}
+              </span>
+              {online.game.roomCode && (
+                <button
+                  type="button"
+                  className="btn btn-accent btn-sm"
+                  onClick={online.onShareRoom}
+                >
+                  Share Room
+                </button>
+              )}
+            </>
+          ) : (
+            <span className={`pill ${isRanked ? 'pill-ok' : 'pill-offline'}`}>
+              {playMode === 'local'
+                ? '2P Local'
+                : isRanked
+                  ? 'Ranked'
+                  : 'Practice'}
+            </span>
+          )}
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -319,17 +396,26 @@ export function ReversiBoard({
             </div>
           </div>
 
+          {online && <OnlineWaitingBanner online={online} />}
+          {online?.error && (
+            <div className="alert-error" role="alert">
+              {online.error}
+            </div>
+          )}
+
           <div className="reversi-board-frame">
             <div className="reversi-grid" role="grid" aria-label="8 by 8 Reversi board">
-              {state.board.map((row, r) =>
+              {displayState.board.map((row, r) =>
                 row.map((cell, c) => {
                   const key = `${r}-${c}`
-                  const isValid =
-                    validMoveSet.has(key) &&
-                    !isAiThinking &&
-                    (playMode === 'local' || state.turn === 'B')
+                  const isValid = online
+                    ? canOnlineMove && validMoveSet.has(key)
+                    : validMoveSet.has(key) &&
+                      !isAiThinking &&
+                      (playMode === 'local' || displayState.turn === 'B')
                   const isLast =
-                    state.lastMove?.row === r && state.lastMove?.col === c
+                    displayState.lastMove?.row === r &&
+                    displayState.lastMove?.col === c
                   const isFlipped = flippedSet.has(key)
 
                   return (
@@ -354,67 +440,75 @@ export function ReversiBoard({
             </div>
           </div>
 
-          <div className="controls-bar">
-            <div className="tabletop-selectors">
-              <select
-                value={playMode}
-                onChange={(e) => {
-                  setPlayMode(e.target.value as 'ai' | 'local')
-                  handleNewGame()
-                }}
-                disabled={isMidGame}
-                title={
-                  isMidGame
-                    ? 'Start a New Game to change mode'
-                    : undefined
-                }
-                aria-label="Play mode"
-              >
-                <option value="ai">vs. Computer</option>
-                <option value="local">Pass &amp; Play (2P)</option>
-              </select>
-
-              {playMode === 'ai' && (
+          {online ? (
+            <OnlineControlsBar
+              online={online}
+              seat1Label="Black"
+              seat2Label="White"
+            />
+          ) : (
+            <div className="controls-bar">
+              <div className="tabletop-selectors">
                 <select
-                  value={difficulty}
-                  onChange={(e) =>
-                    setDifficulty(e.target.value as ReversiDifficulty)
-                  }
-                  disabled={isAiThinking || isMidGame}
+                  value={playMode}
+                  onChange={(e) => {
+                    setPlayMode(e.target.value as 'ai' | 'local')
+                    handleNewGame()
+                  }}
+                  disabled={isMidGame}
                   title={
                     isMidGame
-                      ? 'Start a New Game to change difficulty'
+                      ? 'Start a New Game to change mode'
                       : undefined
                   }
-                  aria-label="Reversi difficulty"
+                  aria-label="Play mode"
                 >
-                  <option value="easy">Easy</option>
-                  <option value="medium">Medium</option>
-                  <option value="hard">Hard</option>
+                  <option value="ai">vs. Computer</option>
+                  <option value="local">Pass &amp; Play (2P)</option>
                 </select>
-              )}
-            </div>
 
-            <div className="action-buttons">
-              {!isRanked && (
+                {playMode === 'ai' && (
+                  <select
+                    value={difficulty}
+                    onChange={(e) =>
+                      setDifficulty(e.target.value as ReversiDifficulty)
+                    }
+                    disabled={isAiThinking || isMidGame}
+                    title={
+                      isMidGame
+                        ? 'Start a New Game to change difficulty'
+                        : undefined
+                    }
+                    aria-label="Reversi difficulty"
+                  >
+                    <option value="easy">Easy</option>
+                    <option value="medium">Medium</option>
+                    <option value="hard">Hard</option>
+                  </select>
+                )}
+              </div>
+
+              <div className="action-buttons">
+                {!isRanked && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={handleUndo}
+                    disabled={history.length === 0}
+                  >
+                    Undo
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="btn btn-secondary"
-                  onClick={handleUndo}
-                  disabled={history.length === 0}
+                  className="btn btn-primary"
+                  onClick={handleNewGame}
                 >
-                  Undo
+                  New Game
                 </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleNewGame}
-              >
-                New Game
-              </button>
+              </div>
             </div>
-          </div>
+          )}
         </section>
       </main>
     </div>

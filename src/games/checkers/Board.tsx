@@ -11,6 +11,12 @@ import {
 import type { CheckersDifficulty } from './ai'
 import { readStorage, writeStorage } from '../../lib/storage'
 import { playSoundEffect } from '../../lib/soundEffects'
+import {
+  getOnlineTabletopStatus,
+  OnlineControlsBar,
+  OnlineWaitingBanner,
+  type TabletopOnlineProps,
+} from '../../components/TabletopOnlineChrome'
 
 const CHECKERS_STORAGE_KEY = 'ss-checkers-state-v1'
 
@@ -39,6 +45,7 @@ function loadCheckersState(): PersistedCheckers | null {
 
 interface CheckersBoardProps {
   matchKind?: 'ranked' | 'practice'
+  online?: TabletopOnlineProps | null
   launchConfig?: {
     difficulty: CheckersDifficulty
     playMode: 'ai' | 'local'
@@ -56,6 +63,7 @@ interface CheckersBoardProps {
 
 export function CheckersBoard({
   matchKind = 'practice',
+  online = null,
   launchConfig = null,
   onBackToHub,
   onOpenSettings,
@@ -85,8 +93,33 @@ export function CheckersBoard({
         : (initialSaved?.playMode ?? launchConfig?.playMode ?? 'ai'),
   )
   const [isAiThinking, setIsAiThinking] = useState(false)
-  const isRanked = matchKind === 'ranked' && playMode === 'ai'
-  const isMidGame = history.length > 0 && !state.gameOver
+  const isRanked = !online && matchKind === 'ranked' && playMode === 'ai'
+  const isMidGame = !online && history.length > 0 && !state.gameOver
+
+  const onlineState = useMemo<CheckersState | null>(() => {
+    if (!online?.game.stateJson) return null
+    try {
+      return JSON.parse(online.game.stateJson) as CheckersState
+    } catch {
+      return createInitialCheckersState()
+    }
+  }, [online?.game.stateJson])
+
+  const displayState = online ? (onlineState ?? createInitialCheckersState()) : state
+  const lastOnlineMoveRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!online) {
+      lastOnlineMoveRef.current = null
+      return
+    }
+    const key = `${online.game.$id}:${online.game.lastMoveAt}`
+    const prev = lastOnlineMoveRef.current
+    lastOnlineMoveRef.current = key
+    if (prev && prev.startsWith(`${online.game.$id}:`) && prev !== key) {
+      playSoundEffect(displayState.gameOver ? 'gameover' : 'move')
+    }
+  }, [displayState.gameOver, online])
 
   useEffect(() => {
     writeStorage<PersistedCheckers>(CHECKERS_STORAGE_KEY, {
@@ -138,7 +171,7 @@ export function CheckersBoard({
   }, [])
 
   useEffect(() => {
-    if (playMode !== 'ai' || state.gameOver || state.turn !== 'B') return
+    if (online || playMode !== 'ai' || state.gameOver || state.turn !== 'B') return
     const worker = workerRef.current
     if (!worker) return
 
@@ -166,8 +199,11 @@ export function CheckersBoard({
   }, [difficulty, isRanked, onGameComplete, state.gameOver, state.winner])
 
   const legalMoves = useMemo(
-    () => (state.gameOver ? [] : getLegalCheckersMoves(state.board, state.turn)),
-    [state.board, state.gameOver, state.turn],
+    () =>
+      displayState.gameOver
+        ? []
+        : getLegalCheckersMoves(displayState.board, displayState.turn),
+    [displayState.board, displayState.gameOver, displayState.turn],
   )
 
   const mustJump = legalMoves.length > 0 && legalMoves[0].captures.length > 0
@@ -195,10 +231,22 @@ export function CheckersBoard({
     return set
   }, [legalMoves])
 
-  const counts = useMemo(() => countCheckersPieces(state.board), [state.board])
+  const counts = useMemo(
+    () => countCheckersPieces(displayState.board),
+    [displayState.board],
+  )
 
-  const canHumanMove =
-    !state.gameOver && !isAiThinking && (playMode === 'local' || state.turn === 'R')
+  const canOnlineMove = Boolean(
+    online &&
+      online.game.status === 'active' &&
+      online.myColor &&
+      online.game.turn === online.myColor &&
+      !online.isBusy,
+  )
+
+  const canHumanMove = online
+    ? canOnlineMove
+    : !state.gameOver && !isAiThinking && (playMode === 'local' || state.turn === 'R')
 
   const handleSquareClick = useCallback(
     (row: number, col: number) => {
@@ -206,6 +254,11 @@ export function CheckersBoard({
       const key = `${row}-${col}`
       const targetMove = targetMoveMap.get(key)
       if (targetMove) {
+        if (online) {
+          setSelected(null)
+          void online.onSubmitMove({ move: targetMove })
+          return
+        }
         const next = applyCheckersMove(state, targetMove)
         if (next) {
           playSoundEffect(
@@ -232,7 +285,7 @@ export function CheckersBoard({
         setSelected(null)
       }
     },
-    [canHumanMove, movableOrigins, selected, state, targetMoveMap],
+    [canHumanMove, movableOrigins, online, selected, state, targetMoveMap],
   )
 
   const handleUndo = useCallback(() => {
@@ -267,7 +320,9 @@ export function CheckersBoard({
     setState(createInitialCheckersState())
   }, [])
 
-  const statusText = state.gameOver
+  const statusText = online
+    ? getOnlineTabletopStatus(online.game, online.myColor, 'Crimson', 'Ebony')
+    : state.gameOver
     ? state.winner === 'R'
       ? playMode === 'ai'
         ? 'Victory! Crimson wins!'
@@ -300,20 +355,42 @@ export function CheckersBoard({
           <div>
             <h1>Checkers</h1>
             <p className="subtitle">
-              Scales &amp; Squares ·{' '}
-              {playMode === 'ai' ? `vs. House (${difficulty})` : 'Pass & Play'}
+              {online
+                ? `${online.game.whiteName} vs. ${online.game.blackName ?? 'Waiting...'}`
+                : `Scales & Squares · ${playMode === 'ai' ? `vs. House (${difficulty})` : 'Pass & Play'}`}
             </p>
           </div>
         </div>
 
         <div className="header-badges">
-          <span className={`pill ${isRanked ? 'pill-ok' : 'pill-offline'}`}>
-            {playMode === 'local'
-              ? '2P Local'
-              : isRanked
-                ? 'Ranked'
-                : 'Practice'}
-          </span>
+          {online ? (
+            <>
+              <span className="pill pill-ok">
+                {online.myRole === 'spectator'
+                  ? 'Spectating'
+                  : online.game.isRated
+                    ? 'Rated PvP'
+                    : 'Room PvP'}
+              </span>
+              {online.game.roomCode && (
+                <button
+                  type="button"
+                  className="btn btn-accent btn-sm"
+                  onClick={online.onShareRoom}
+                >
+                  Share Room
+                </button>
+              )}
+            </>
+          ) : (
+            <span className={`pill ${isRanked ? 'pill-ok' : 'pill-offline'}`}>
+              {playMode === 'local'
+                ? '2P Local'
+                : isRanked
+                  ? 'Ranked'
+                  : 'Practice'}
+            </span>
+          )}
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -352,9 +429,16 @@ export function CheckersBoard({
             </div>
           </div>
 
+          {online && <OnlineWaitingBanner online={online} />}
+          {online?.error && (
+            <div className="alert-error" role="alert">
+              {online.error}
+            </div>
+          )}
+
           <div className="checkers-board-frame">
             <div className="checkers-grid" role="grid" aria-label="8 by 8 Checkers board">
-              {state.board.map((row, r) =>
+              {displayState.board.map((row, r) =>
                 row.map((cell, c) => {
                   const key = `${r}-${c}`
                   const isDark = (r + c) % 2 === 1
@@ -362,10 +446,10 @@ export function CheckersBoard({
                   const isTarget = targetMoveMap.has(key)
                   const isMovable = canHumanMove && movableOrigins.has(key)
                   const isLast =
-                    (state.lastMove?.from.row === r &&
-                      state.lastMove?.from.col === c) ||
-                    (state.lastMove?.to.row === r &&
-                      state.lastMove?.to.col === c)
+                    (displayState.lastMove?.from.row === r &&
+                      displayState.lastMove?.from.col === c) ||
+                    (displayState.lastMove?.to.row === r &&
+                      displayState.lastMove?.to.col === c)
 
                   return (
                     <button
@@ -395,67 +479,75 @@ export function CheckersBoard({
             </div>
           </div>
 
-          <div className="controls-bar">
-            <div className="tabletop-selectors">
-              <select
-                value={playMode}
-                onChange={(e) => {
-                  setPlayMode(e.target.value as 'ai' | 'local')
-                  handleNewGame()
-                }}
-                disabled={isMidGame}
-                title={
-                  isMidGame
-                    ? 'Start a New Game to change mode'
-                    : undefined
-                }
-                aria-label="Play mode"
-              >
-                <option value="ai">vs. Computer</option>
-                <option value="local">Pass &amp; Play (2P)</option>
-              </select>
-
-              {playMode === 'ai' && (
+          {online ? (
+            <OnlineControlsBar
+              online={online}
+              seat1Label="Crimson"
+              seat2Label="Ebony"
+            />
+          ) : (
+            <div className="controls-bar">
+              <div className="tabletop-selectors">
                 <select
-                  value={difficulty}
-                  onChange={(e) =>
-                    setDifficulty(e.target.value as CheckersDifficulty)
-                  }
-                  disabled={isAiThinking || isMidGame}
+                  value={playMode}
+                  onChange={(e) => {
+                    setPlayMode(e.target.value as 'ai' | 'local')
+                    handleNewGame()
+                  }}
+                  disabled={isMidGame}
                   title={
                     isMidGame
-                      ? 'Start a New Game to change difficulty'
+                      ? 'Start a New Game to change mode'
                       : undefined
                   }
-                  aria-label="Checkers difficulty"
+                  aria-label="Play mode"
                 >
-                  <option value="easy">Easy</option>
-                  <option value="medium">Medium</option>
-                  <option value="hard">Hard</option>
+                  <option value="ai">vs. Computer</option>
+                  <option value="local">Pass &amp; Play (2P)</option>
                 </select>
-              )}
-            </div>
 
-            <div className="action-buttons">
-              {!isRanked && (
+                {playMode === 'ai' && (
+                  <select
+                    value={difficulty}
+                    onChange={(e) =>
+                      setDifficulty(e.target.value as CheckersDifficulty)
+                    }
+                    disabled={isAiThinking || isMidGame}
+                    title={
+                      isMidGame
+                        ? 'Start a New Game to change difficulty'
+                        : undefined
+                    }
+                    aria-label="Checkers difficulty"
+                  >
+                    <option value="easy">Easy</option>
+                    <option value="medium">Medium</option>
+                    <option value="hard">Hard</option>
+                  </select>
+                )}
+              </div>
+
+              <div className="action-buttons">
+                {!isRanked && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={handleUndo}
+                    disabled={history.length === 0}
+                  >
+                    Undo
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="btn btn-secondary"
-                  onClick={handleUndo}
-                  disabled={history.length === 0}
+                  className="btn btn-primary"
+                  onClick={handleNewGame}
                 >
-                  Undo
+                  New Game
                 </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleNewGame}
-              >
-                New Game
-              </button>
+              </div>
             </div>
-          </div>
+          )}
         </section>
       </main>
     </div>

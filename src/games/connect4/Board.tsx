@@ -9,6 +9,12 @@ import {
 import type { Connect4Difficulty } from './ai'
 import { readStorage, writeStorage } from '../../lib/storage'
 import { playSoundEffect } from '../../lib/soundEffects'
+import {
+  getOnlineTabletopStatus,
+  OnlineControlsBar,
+  OnlineWaitingBanner,
+  type TabletopOnlineProps,
+} from '../../components/TabletopOnlineChrome'
 
 const CONNECT4_STORAGE_KEY = 'ss-connect4-state-v1'
 
@@ -37,6 +43,7 @@ function loadConnect4State(): PersistedConnect4 | null {
 
 interface Connect4BoardProps {
   matchKind?: 'ranked' | 'practice'
+  online?: TabletopOnlineProps | null
   launchConfig?: {
     difficulty: Connect4Difficulty
     playMode: 'ai' | 'local'
@@ -54,6 +61,7 @@ interface Connect4BoardProps {
 
 export function Connect4Board({
   matchKind = 'practice',
+  online = null,
   launchConfig = null,
   onBackToHub,
   onOpenSettings,
@@ -83,8 +91,33 @@ export function Connect4Board({
   )
   const [hoverCol, setHoverCol] = useState<number | null>(null)
   const [isAiThinking, setIsAiThinking] = useState(false)
-  const isRanked = matchKind === 'ranked' && playMode === 'ai'
-  const isMidGame = history.length > 0 && !state.gameOver
+  const isRanked = !online && matchKind === 'ranked' && playMode === 'ai'
+  const isMidGame = !online && history.length > 0 && !state.gameOver
+
+  const onlineState = useMemo<Connect4State | null>(() => {
+    if (!online?.game.stateJson) return null
+    try {
+      return JSON.parse(online.game.stateJson) as Connect4State
+    } catch {
+      return createInitialConnect4State()
+    }
+  }, [online?.game.stateJson])
+
+  const displayState = online ? (onlineState ?? createInitialConnect4State()) : state
+  const lastOnlineMoveRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!online) {
+      lastOnlineMoveRef.current = null
+      return
+    }
+    const key = `${online.game.$id}:${online.game.lastMoveAt}`
+    const prev = lastOnlineMoveRef.current
+    lastOnlineMoveRef.current = key
+    if (prev && prev.startsWith(`${online.game.$id}:`) && prev !== key) {
+      playSoundEffect(displayState.gameOver ? 'gameover' : 'drop')
+    }
+  }, [displayState.gameOver, online])
 
   useEffect(() => {
     writeStorage<PersistedConnect4>(CONNECT4_STORAGE_KEY, {
@@ -130,7 +163,7 @@ export function Connect4Board({
   }, [])
 
   useEffect(() => {
-    if (playMode !== 'ai' || state.gameOver || state.turn !== 'Y') return
+    if (online || playMode !== 'ai' || state.gameOver || state.turn !== 'Y') return
     const worker = workerRef.current
     if (!worker) return
 
@@ -160,25 +193,39 @@ export function Connect4Board({
 
   const winningSet = useMemo(() => {
     const set = new Set<string>()
-    for (const cell of state.winningCells) {
+    for (const cell of displayState.winningCells) {
       set.add(`${cell.row}-${cell.col}`)
     }
     return set
-  }, [state.winningCells])
+  }, [displayState.winningCells])
 
-  const canHumanDrop =
-    !state.gameOver && !isAiThinking && (playMode === 'local' || state.turn === 'R')
+  const canOnlineDrop = Boolean(
+    online &&
+      online.game.status === 'active' &&
+      online.myColor &&
+      online.game.turn === online.myColor &&
+      !online.isBusy,
+  )
+
+  const canHumanDrop = online
+    ? canOnlineDrop
+    : !state.gameOver && !isAiThinking && (playMode === 'local' || state.turn === 'R')
 
   const handleColumnSelect = useCallback(
     (col: number) => {
       if (!canHumanDrop) return
+      if (online) {
+        if (getDropRow(displayState.board, col) === -1) return
+        void online.onSubmitMove({ col })
+        return
+      }
       const next = applyConnect4Move(state, col)
       if (!next) return
       playSoundEffect(next.gameOver ? 'gameover' : 'drop')
       setHistory((prev) => [...prev, state])
       setState(next)
     },
-    [canHumanDrop, state],
+    [canHumanDrop, displayState.board, online, state],
   )
 
   const handleUndo = useCallback(() => {
@@ -211,7 +258,9 @@ export function Connect4Board({
     setState(createInitialConnect4State())
   }, [])
 
-  const statusText = state.gameOver
+  const statusText = online
+    ? getOnlineTabletopStatus(online.game, online.myColor, 'Crimson', 'Gold')
+    : state.gameOver
     ? state.winner === 'draw'
       ? 'Draw — Board is full!'
       : state.winner === 'R'
@@ -250,20 +299,42 @@ export function Connect4Board({
           <div>
             <h1>Connect Four</h1>
             <p className="subtitle">
-              Scales &amp; Squares ·{' '}
-              {playMode === 'ai' ? `vs. House (${difficulty})` : 'Pass & Play'}
+              {online
+                ? `${online.game.whiteName} vs. ${online.game.blackName ?? 'Waiting...'}`
+                : `Scales & Squares · ${playMode === 'ai' ? `vs. House (${difficulty})` : 'Pass & Play'}`}
             </p>
           </div>
         </div>
 
         <div className="header-badges">
-          <span className={`pill ${isRanked ? 'pill-ok' : 'pill-offline'}`}>
-            {playMode === 'local'
-              ? '2P Local'
-              : isRanked
-                ? 'Ranked'
-                : 'Practice'}
-          </span>
+          {online ? (
+            <>
+              <span className="pill pill-ok">
+                {online.myRole === 'spectator'
+                  ? 'Spectating'
+                  : online.game.isRated
+                    ? 'Rated PvP'
+                    : 'Room PvP'}
+              </span>
+              {online.game.roomCode && (
+                <button
+                  type="button"
+                  className="btn btn-accent btn-sm"
+                  onClick={online.onShareRoom}
+                >
+                  Share Room
+                </button>
+              )}
+            </>
+          ) : (
+            <span className={`pill ${isRanked ? 'pill-ok' : 'pill-offline'}`}>
+              {playMode === 'local'
+                ? '2P Local'
+                : isRanked
+                  ? 'Ranked'
+                  : 'Practice'}
+            </span>
+          )}
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -292,18 +363,26 @@ export function Connect4Board({
               <span className="status-dot" aria-hidden="true" />
               <span>{statusText}</span>
             </span>
-            <span className="panel-meta">{state.moveCount} discs</span>
+            <span className="panel-meta">{displayState.moveCount} discs</span>
           </div>
+
+          {online && <OnlineWaitingBanner online={online} />}
+          {online?.error && (
+            <div className="alert-error" role="alert">
+              {online.error}
+            </div>
+          )}
 
           <div className="c4-wrapper">
             <div className="c4-preview-row" aria-hidden="true">
               {Array.from({ length: C4_COLS }, (_, col) => {
-                const open = canHumanDrop && getDropRow(state.board, col) !== -1
+                const open =
+                  canHumanDrop && getDropRow(displayState.board, col) !== -1
                 return (
                   <div key={col} className="c4-preview-slot">
                     {open && hoverCol === col && (
                       <span
-                        className={`c4-disc ${state.turn === 'R' ? 'c4-red' : 'c4-gold'} c4-preview-disc`}
+                        className={`c4-disc ${displayState.turn === 'R' ? 'c4-red' : 'c4-gold'} c4-preview-disc`}
                       />
                     )}
                   </div>
@@ -312,13 +391,15 @@ export function Connect4Board({
             </div>
 
             <div className="c4-frame" role="grid" aria-label="7 by 6 Connect Four grid">
-              {state.board.map((row, r) =>
+              {displayState.board.map((row, r) =>
                 row.map((cell, c) => {
                   const key = `${r}-${c}`
-                  const colOpen = canHumanDrop && getDropRow(state.board, c) !== -1
+                  const colOpen =
+                    canHumanDrop && getDropRow(displayState.board, c) !== -1
                   const isWinning = winningSet.has(key)
                   const isLast =
-                    state.lastMove?.row === r && state.lastMove?.col === c
+                    displayState.lastMove?.row === r &&
+                    displayState.lastMove?.col === c
 
                   return (
                     <button
@@ -347,67 +428,75 @@ export function Connect4Board({
             </div>
           </div>
 
-          <div className="controls-bar">
-            <div className="tabletop-selectors">
-              <select
-                value={playMode}
-                onChange={(e) => {
-                  setPlayMode(e.target.value as 'ai' | 'local')
-                  handleNewGame()
-                }}
-                disabled={isMidGame}
-                title={
-                  isMidGame
-                    ? 'Start a New Game to change mode'
-                    : undefined
-                }
-                aria-label="Play mode"
-              >
-                <option value="ai">vs. Computer</option>
-                <option value="local">Pass &amp; Play (2P)</option>
-              </select>
-
-              {playMode === 'ai' && (
+          {online ? (
+            <OnlineControlsBar
+              online={online}
+              seat1Label="Crimson"
+              seat2Label="Gold"
+            />
+          ) : (
+            <div className="controls-bar">
+              <div className="tabletop-selectors">
                 <select
-                  value={difficulty}
-                  onChange={(e) =>
-                    setDifficulty(e.target.value as Connect4Difficulty)
-                  }
-                  disabled={isAiThinking || isMidGame}
+                  value={playMode}
+                  onChange={(e) => {
+                    setPlayMode(e.target.value as 'ai' | 'local')
+                    handleNewGame()
+                  }}
+                  disabled={isMidGame}
                   title={
                     isMidGame
-                      ? 'Start a New Game to change difficulty'
+                      ? 'Start a New Game to change mode'
                       : undefined
                   }
-                  aria-label="Connect Four difficulty"
+                  aria-label="Play mode"
                 >
-                  <option value="easy">Easy</option>
-                  <option value="medium">Medium</option>
-                  <option value="hard">Hard</option>
+                  <option value="ai">vs. Computer</option>
+                  <option value="local">Pass &amp; Play (2P)</option>
                 </select>
-              )}
-            </div>
 
-            <div className="action-buttons">
-              {!isRanked && (
+                {playMode === 'ai' && (
+                  <select
+                    value={difficulty}
+                    onChange={(e) =>
+                      setDifficulty(e.target.value as Connect4Difficulty)
+                    }
+                    disabled={isAiThinking || isMidGame}
+                    title={
+                      isMidGame
+                        ? 'Start a New Game to change difficulty'
+                        : undefined
+                    }
+                    aria-label="Connect Four difficulty"
+                  >
+                    <option value="easy">Easy</option>
+                    <option value="medium">Medium</option>
+                    <option value="hard">Hard</option>
+                  </select>
+                )}
+              </div>
+
+              <div className="action-buttons">
+                {!isRanked && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={handleUndo}
+                    disabled={history.length === 0}
+                  >
+                    Undo
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="btn btn-secondary"
-                  onClick={handleUndo}
-                  disabled={history.length === 0}
+                  className="btn btn-primary"
+                  onClick={handleNewGame}
                 >
-                  Undo
+                  New Game
                 </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleNewGame}
-              >
-                New Game
-              </button>
+              </div>
             </div>
-          </div>
+          )}
         </section>
       </main>
     </div>

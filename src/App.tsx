@@ -514,12 +514,13 @@ function App() {
   const isChessRanked =
     gameMode === 'ai' && activeChessMatchKind === 'ranked' && effectiveOnline
 
-  const handleMatchFound = useCallback(() => {
+  const handleMatchFound = useCallback((game: OnlineGameRow) => {
+    const targetGame = (game.gameType ?? 'chess') as HubGameId
     setSelectedSquare(null)
     setLegalTargets([])
-    setSelectedGame('chess')
+    setSelectedGame(targetGame)
     setGameMode('pvp')
-    setScreen('chess')
+    setScreen(targetGame)
   }, [])
 
   const {
@@ -538,6 +539,7 @@ function App() {
     startQuickMatch,
     cancelQuickMatch,
     submitOnlineMove,
+    submitTabletopMove,
     resignOnlineGame,
     challengeWinner,
     restoreGame,
@@ -565,9 +567,10 @@ function App() {
       const restored = await restoreGame(savedOnlineRef.gameId)
       if (cancelled) return
       if (restored) {
-        setSelectedGame('chess')
+        const targetGame = (restored.gameType ?? 'chess') as HubGameId
+        setSelectedGame(targetGame)
         setGameMode('pvp')
-        setScreen('chess')
+        setScreen(targetGame)
       } else {
         setGameMode('ai')
         setScreen('start')
@@ -1082,6 +1085,8 @@ function App() {
         startNew: boolean
       },
     ) => {
+      leaveOnlineGame()
+      setGameMode('ai')
       setSelectedGame(game)
       setTabletopDifficulty(options.difficulty)
       setTabletopPlayMode(options.playMode)
@@ -1118,14 +1123,15 @@ function App() {
   const handleCreateRoom = useCallback(async () => {
     const auth = await ensureSignedIn()
     if (!auth) return
-    const game = await createRoom(auth.profile.displayName)
+    const game = await createRoom(auth.profile.displayName, selectedGame)
     if (game) {
+      const targetGame = (game.gameType ?? selectedGame) as HubGameId
       clearSelection()
-      setSelectedGame('chess')
+      setSelectedGame(targetGame)
       setGameMode('pvp')
-      setScreen('chess')
+      setScreen(targetGame)
     }
-  }, [clearSelection, createRoom, ensureSignedIn])
+  }, [clearSelection, createRoom, ensureSignedIn, selectedGame])
 
   const handleJoinRoom = useCallback(
     async (code: string) => {
@@ -1133,10 +1139,11 @@ function App() {
       if (!auth) return
       const game = await joinRoom(code, auth.profile.displayName)
       if (game) {
+        const targetGame = (game.gameType ?? 'chess') as HubGameId
         clearSelection()
-        setSelectedGame('chess')
+        setSelectedGame(targetGame)
         setGameMode('pvp')
-        setScreen('chess')
+        setScreen(targetGame)
       }
     },
     [clearSelection, ensureSignedIn, joinRoom],
@@ -1148,10 +1155,11 @@ function App() {
       if (!auth) return
       const game = await reopenRoom(entry, auth.profile.displayName)
       if (game) {
+        const targetGame = (game.gameType ?? entry.gameType ?? 'chess') as HubGameId
         clearSelection()
-        setSelectedGame('chess')
+        setSelectedGame(targetGame)
         setGameMode('pvp')
-        setScreen('chess')
+        setScreen(targetGame)
       }
     },
     [clearSelection, ensureSignedIn, reopenRoom],
@@ -1160,14 +1168,15 @@ function App() {
   const handleStartQuickMatch = useCallback(async () => {
     const auth = await ensureSignedIn()
     if (!auth) return
-    const game = await startQuickMatch(auth.profile.displayName)
+    const game = await startQuickMatch(auth.profile.displayName, selectedGame)
     if (game) {
+      const targetGame = (game.gameType ?? selectedGame) as HubGameId
       clearSelection()
-      setSelectedGame('chess')
+      setSelectedGame(targetGame)
       setGameMode('pvp')
-      setScreen('chess')
+      setScreen(targetGame)
     }
-  }, [clearSelection, ensureSignedIn, startQuickMatch])
+  }, [clearSelection, ensureSignedIn, selectedGame, startQuickMatch])
 
   const handleChallengeWinner = useCallback(async () => {
     const auth = await ensureSignedIn()
@@ -1447,9 +1456,32 @@ function App() {
       ) : screen === 'reversi' ? (
         <ReversiBoard
           key={
-            tabletopLaunchConfig?.game === 'reversi'
-              ? tabletopLaunchConfig.nonce
-              : 'reversi-restored'
+            gameMode === 'pvp' && onlineGame?.gameType === 'reversi'
+              ? `reversi-pvp-${onlineGame.$id}`
+              : tabletopLaunchConfig?.game === 'reversi'
+                ? tabletopLaunchConfig.nonce
+                : 'reversi-restored'
+          }
+          online={
+            gameMode === 'pvp' && onlineGame?.gameType === 'reversi'
+              ? {
+                  game: onlineGame,
+                  myColor,
+                  myRole,
+                  spectators,
+                  isBusy: isMultiplayerBusy,
+                  error: mpError,
+                  onSubmitMove: submitTabletopMove,
+                  onResign: resignOnlineGame,
+                  onChallengeWinner: handleChallengeWinner,
+                  onShareRoom: () => setShareOpen(true),
+                  onLeaveRoom: () => {
+                    leaveOnlineGame()
+                    setGameMode('ai')
+                    setScreen('start')
+                  },
+                }
+              : null
           }
           matchKind={
             effectiveOnline
@@ -1473,9 +1505,32 @@ function App() {
       ) : screen === 'connect4' ? (
         <Connect4Board
           key={
-            tabletopLaunchConfig?.game === 'connect4'
-              ? tabletopLaunchConfig.nonce
-              : 'connect4-restored'
+            gameMode === 'pvp' && onlineGame?.gameType === 'connect4'
+              ? `connect4-pvp-${onlineGame.$id}`
+              : tabletopLaunchConfig?.game === 'connect4'
+                ? tabletopLaunchConfig.nonce
+                : 'connect4-restored'
+          }
+          online={
+            gameMode === 'pvp' && onlineGame?.gameType === 'connect4'
+              ? {
+                  game: onlineGame,
+                  myColor,
+                  myRole,
+                  spectators,
+                  isBusy: isMultiplayerBusy,
+                  error: mpError,
+                  onSubmitMove: submitTabletopMove,
+                  onResign: resignOnlineGame,
+                  onChallengeWinner: handleChallengeWinner,
+                  onShareRoom: () => setShareOpen(true),
+                  onLeaveRoom: () => {
+                    leaveOnlineGame()
+                    setGameMode('ai')
+                    setScreen('start')
+                  },
+                }
+              : null
           }
           matchKind={
             effectiveOnline
@@ -1499,9 +1554,32 @@ function App() {
       ) : screen === 'checkers' ? (
         <CheckersBoard
           key={
-            tabletopLaunchConfig?.game === 'checkers'
-              ? tabletopLaunchConfig.nonce
-              : 'checkers-restored'
+            gameMode === 'pvp' && onlineGame?.gameType === 'checkers'
+              ? `checkers-pvp-${onlineGame.$id}`
+              : tabletopLaunchConfig?.game === 'checkers'
+                ? tabletopLaunchConfig.nonce
+                : 'checkers-restored'
+          }
+          online={
+            gameMode === 'pvp' && onlineGame?.gameType === 'checkers'
+              ? {
+                  game: onlineGame,
+                  myColor,
+                  myRole,
+                  spectators,
+                  isBusy: isMultiplayerBusy,
+                  error: mpError,
+                  onSubmitMove: submitTabletopMove,
+                  onResign: resignOnlineGame,
+                  onChallengeWinner: handleChallengeWinner,
+                  onShareRoom: () => setShareOpen(true),
+                  onLeaveRoom: () => {
+                    leaveOnlineGame()
+                    setGameMode('ai')
+                    setScreen('start')
+                  },
+                }
+              : null
           }
           matchKind={
             effectiveOnline
