@@ -6,6 +6,7 @@ import {
   Channel,
   isAppwriteConfigured,
   type OnlineGameRow,
+  type OnlineGameType,
   type QueueRow,
   realtime,
   TABLES,
@@ -25,6 +26,7 @@ export interface SavedOnlineGameRef {
 export interface RecentRoomEntry {
   gameId: string
   roomCode: string | null
+  gameType: OnlineGameType
   whiteName: string
   blackName: string | null
   status: OnlineGameRow['status']
@@ -57,6 +59,7 @@ function mergeRoomEntry(
   const entry: RecentRoomEntry = {
     gameId: game.$id,
     roomCode: game.roomCode ?? existing?.roomCode ?? null,
+    gameType: (game.gameType ?? existing?.gameType ?? 'chess') as OnlineGameType,
     whiteName: game.whiteName || existing?.whiteName || 'White',
     blackName: game.blackName ?? existing?.blackName ?? null,
     status: game.status,
@@ -332,13 +335,17 @@ export function useMultiplayerGame(
   }, [isSearchingMatch, onMatchFound, userId])
 
   const createRoom = useCallback(
-    async (displayName?: string): Promise<OnlineGameRow | null> => {
+    async (
+      displayName?: string,
+      gameType: OnlineGameType = 'chess',
+    ): Promise<OnlineGameRow | null> => {
       setIsBusy(true)
       setError(null)
       try {
         const { game } = await callChessApi<{ game: OnlineGameRow }>({
           action: 'create-room',
           displayName,
+          gameType,
           isRated: false,
         })
         setActiveGame(game)
@@ -380,7 +387,10 @@ export function useMultiplayerGame(
   )
 
   const startQuickMatch = useCallback(
-    async (displayName?: string): Promise<OnlineGameRow | null> => {
+    async (
+      displayName?: string,
+      gameType: OnlineGameType = 'chess',
+    ): Promise<OnlineGameRow | null> => {
       setIsBusy(true)
       setError(null)
       try {
@@ -390,6 +400,7 @@ export function useMultiplayerGame(
         }>({
           action: 'queue-matchmake',
           displayName,
+          gameType,
         })
         if (result.matched && result.game) {
           setIsSearchingMatch(false)
@@ -435,6 +446,31 @@ export function useMultiplayerGame(
           from,
           to,
           promotion,
+        })
+        setActiveGame(game)
+        return game
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Move rejected.')
+        return null
+      } finally {
+        setIsBusy(false)
+      }
+    },
+    [activeGame],
+  )
+
+  const submitTabletopMove = useCallback(
+    async (
+      movePayload: Record<string, unknown>,
+    ): Promise<OnlineGameRow | null> => {
+      if (!activeGame) return null
+      setIsBusy(true)
+      setError(null)
+      try {
+        const { game } = await callChessApi<{ game: OnlineGameRow }>({
+          action: 'submit-move',
+          gameId: activeGame.$id,
+          ...movePayload,
         })
         setActiveGame(game)
         return game
@@ -580,6 +616,7 @@ export function useMultiplayerGame(
     startQuickMatch,
     cancelQuickMatch,
     submitOnlineMove,
+    submitTabletopMove,
     resignOnlineGame,
     challengeWinner,
     restoreGame,

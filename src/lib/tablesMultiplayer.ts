@@ -7,11 +7,63 @@ import {
   type LeaderboardCategory,
   type LeaderboardStatRow,
   type OnlineGameRow,
+  type OnlineGameType,
   type ProfileRow,
   type QueueRow,
   TABLES,
   tablesDB,
 } from './appwrite'
+import {
+  applyReversiMove,
+  createInitialReversiState,
+  type ReversiState,
+} from '../games/reversi/engine'
+import {
+  applyConnect4Move,
+  createInitialConnect4State,
+  type Connect4State,
+} from '../games/connect4/engine'
+import {
+  applyCheckersMove,
+  createInitialCheckersState,
+  type CheckersMove,
+  type CheckersState,
+} from '../games/checkers/engine'
+
+const VALID_GAME_TYPES = new Set<OnlineGameType>([
+  'chess',
+  'reversi',
+  'connect4',
+  'checkers',
+])
+
+function normalizeGameType(raw: unknown): OnlineGameType {
+  const val = String(raw || 'chess').toLowerCase() as OnlineGameType
+  return VALID_GAME_TYPES.has(val) ? val : 'chess'
+}
+
+function pvpCategoryForGame(gameType: OnlineGameType): LeaderboardCategory {
+  if (gameType === 'reversi') return 'reversi_pvp'
+  if (gameType === 'connect4') return 'connect4_pvp'
+  if (gameType === 'checkers') return 'checkers_pvp'
+  return 'pvp'
+}
+
+function createInitialStatePayload(gameType: OnlineGameType): {
+  fen: string
+  stateJson: string | null
+} {
+  if (gameType === 'reversi') {
+    return { fen: 'reversi', stateJson: JSON.stringify(createInitialReversiState()) }
+  }
+  if (gameType === 'connect4') {
+    return { fen: 'connect4', stateJson: JSON.stringify(createInitialConnect4State()) }
+  }
+  if (gameType === 'checkers') {
+    return { fen: 'checkers', stateJson: JSON.stringify(createInitialCheckersState()) }
+  }
+  return { fen: new Chess().fen(), stateJson: null }
+}
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
@@ -193,6 +245,7 @@ async function recordGameOutcome(
         )
       : [whiteProfile.rating ?? 1200, blackProfile.rating ?? 1200]
 
+    const pvpCategory = pvpCategoryForGame(normalizeGameType(game.gameType))
     await Promise.all([
       tablesDB.updateRow<ProfileRow>({
         databaseId: APPWRITE_DB_ID,
@@ -221,14 +274,14 @@ async function recordGameOutcome(
       upsertCategoryStat(
         whiteId,
         whiteProfile.displayName || 'White',
-        'pvp',
+        pvpCategory,
         winner === 'white' ? 'win' : winner === 'black' ? 'loss' : 'draw',
         nextWhiteRating,
       ),
       upsertCategoryStat(
         blackId,
         blackProfile.displayName || 'Black',
-        'pvp',
+        pvpCategory,
         winner === 'black' ? 'win' : winner === 'white' ? 'loss' : 'draw',
         nextBlackRating,
       ),
@@ -251,7 +304,8 @@ export async function handleDirectTablesAction<T>(
 
   if (action === 'create-room') {
     const profile = await getOrCreateProfile(userId, payload.displayName)
-    const board = new Chess()
+    const gameType = normalizeGameType(payload.gameType)
+    const initial = createInitialStatePayload(gameType)
     let roomCode = generateRoomCode()
 
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -270,13 +324,15 @@ export async function handleDirectTablesAction<T>(
       rowId: ID.unique(),
       data: {
         roomCode,
+        gameType,
         status: 'waiting',
         whiteId: userId,
         blackId: null,
         whiteName: profile.displayName || 'Player',
         blackName: null,
-        fen: board.fen(),
+        fen: initial.fen,
         movesJson: '[]',
+        stateJson: initial.stateJson,
         spectatorsJson: '[]',
         turn: 'w',
         winner: 'none',
@@ -398,7 +454,8 @@ export async function handleDirectTablesAction<T>(
       }
     }
 
-    const board = new Chess()
+    const gameType = normalizeGameType(game.gameType)
+    const initial = createInitialStatePayload(gameType)
     const updated = await tablesDB.updateRow<OnlineGameRow>({
       databaseId: APPWRITE_DB_ID,
       tableId: TABLES.GAMES,
@@ -410,8 +467,9 @@ export async function handleDirectTablesAction<T>(
         blackId: nextBlack.id,
         blackName: nextBlack.name,
         spectatorsJson: JSON.stringify(spectators.slice(-30)),
-        fen: board.fen(),
+        fen: initial.fen,
         movesJson: '[]',
+        stateJson: initial.stateJson,
         turn: 'w',
         winner: 'none',
         endReason: 'none',
@@ -423,6 +481,7 @@ export async function handleDirectTablesAction<T>(
 
   if (action === 'queue-matchmake') {
     const profile = await getOrCreateProfile(userId, payload.displayName)
+    const gameType = normalizeGameType(payload.gameType)
     const now = Date.now()
     const cutoff = new Date(now - 5 * 60 * 1000).toISOString()
 
@@ -438,7 +497,9 @@ export async function handleDirectTablesAction<T>(
 
     const myRating = profile.rating ?? 1200
     const opponents = candidates.rows
-      .filter((r) => r.userId !== userId)
+      .filter(
+        (r) => r.userId !== userId && normalizeGameType(r.gameType) === gameType,
+      )
       .sort(
         (a, b) =>
           Math.abs((a.rating ?? 1200) - myRating) -
@@ -457,7 +518,7 @@ export async function handleDirectTablesAction<T>(
     }
 
     if (best) {
-      const board = new Chess()
+      const initial = createInitialStatePayload(gameType)
       const callerIsWhite = Math.random() < 0.5
       const white = callerIsWhite
         ? { id: userId, name: profile.displayName || 'Player' }
@@ -472,13 +533,15 @@ export async function handleDirectTablesAction<T>(
         rowId: ID.unique(),
         data: {
           roomCode: null,
+          gameType,
           status: 'active',
           whiteId: white.id,
           blackId: black.id,
           whiteName: white.name,
           blackName: black.name,
-          fen: board.fen(),
+          fen: initial.fen,
           movesJson: '[]',
+          stateJson: initial.stateJson,
           spectatorsJson: '[]',
           turn: 'w',
           winner: 'none',
@@ -516,6 +579,7 @@ export async function handleDirectTablesAction<T>(
       rowId: userId,
       data: {
         userId,
+        gameType,
         displayName: profile.displayName || 'Player',
         rating: myRating,
         winRate,
@@ -542,12 +606,8 @@ export async function handleDirectTablesAction<T>(
 
   if (action === 'submit-move') {
     const gameId = String(payload.gameId || '')
-    const from = String(payload.from || '')
-    const to = String(payload.to || '')
-    const promotion = String(payload.promotion || 'q')
-
-    if (!gameId || !from || !to) {
-      throw new Error('gameId, from, and to are required.')
+    if (!gameId) {
+      throw new Error('gameId is required.')
     }
 
     const game = await tablesDB.getRow<OnlineGameRow>({
@@ -562,6 +622,131 @@ export async function handleDirectTablesAction<T>(
     const expectedPlayer = game.turn === 'w' ? game.whiteId : game.blackId
     if (userId !== expectedPlayer) {
       throw new Error('It is not your turn.')
+    }
+
+    const gameType = normalizeGameType(game.gameType)
+
+    if (gameType === 'reversi') {
+      const row = Number(payload.row)
+      const col = Number(payload.col)
+      const currentState: ReversiState = game.stateJson
+        ? (JSON.parse(game.stateJson) as ReversiState)
+        : createInitialReversiState()
+      const nextState = applyReversiMove(currentState, row, col)
+      if (!nextState) throw new Error('Illegal Reversi move.')
+
+      const status: OnlineGameRow['status'] = nextState.gameOver
+        ? 'completed'
+        : 'active'
+      const winner: OnlineGameRow['winner'] = !nextState.gameOver
+        ? 'none'
+        : nextState.winner === 'B'
+          ? 'white'
+          : nextState.winner === 'W'
+            ? 'black'
+            : 'draw'
+      const updated = await tablesDB.updateRow<OnlineGameRow>({
+        databaseId: APPWRITE_DB_ID,
+        tableId: TABLES.GAMES,
+        rowId: gameId,
+        data: {
+          stateJson: JSON.stringify(nextState),
+          turn: nextState.turn === 'B' ? 'w' : 'b',
+          status,
+          winner,
+          endReason: nextState.gameOver ? 'disc_count' : 'none',
+          lastMoveAt: nowIso(),
+        },
+      })
+      if (status === 'completed' && winner !== 'none') {
+        await recordGameOutcome(updated, winner)
+      }
+      return { game: updated } as T
+    }
+
+    if (gameType === 'connect4') {
+      const col = Number(payload.col)
+      const currentState: Connect4State = game.stateJson
+        ? (JSON.parse(game.stateJson) as Connect4State)
+        : createInitialConnect4State()
+      const nextState = applyConnect4Move(currentState, col)
+      if (!nextState) throw new Error('Illegal Connect Four move.')
+
+      const status: OnlineGameRow['status'] = nextState.gameOver
+        ? 'completed'
+        : 'active'
+      const winner: OnlineGameRow['winner'] = !nextState.gameOver
+        ? 'none'
+        : nextState.winner === 'R'
+          ? 'white'
+          : nextState.winner === 'Y'
+            ? 'black'
+            : 'draw'
+      const updated = await tablesDB.updateRow<OnlineGameRow>({
+        databaseId: APPWRITE_DB_ID,
+        tableId: TABLES.GAMES,
+        rowId: gameId,
+        data: {
+          stateJson: JSON.stringify(nextState),
+          turn: nextState.turn === 'R' ? 'w' : 'b',
+          status,
+          winner,
+          endReason: nextState.gameOver
+            ? nextState.winner === 'draw'
+              ? 'draw'
+              : 'connect_four'
+            : 'none',
+          lastMoveAt: nowIso(),
+        },
+      })
+      if (status === 'completed' && winner !== 'none') {
+        await recordGameOutcome(updated, winner)
+      }
+      return { game: updated } as T
+    }
+
+    if (gameType === 'checkers') {
+      const move = payload.move as CheckersMove | undefined
+      if (!move) throw new Error('Checkers move is required.')
+      const currentState: CheckersState = game.stateJson
+        ? (JSON.parse(game.stateJson) as CheckersState)
+        : createInitialCheckersState()
+      const nextState = applyCheckersMove(currentState, move)
+      if (!nextState) throw new Error('Illegal Checkers move.')
+
+      const status: OnlineGameRow['status'] = nextState.gameOver
+        ? 'completed'
+        : 'active'
+      const winner: OnlineGameRow['winner'] = !nextState.gameOver
+        ? 'none'
+        : nextState.winner === 'R'
+          ? 'white'
+          : 'black'
+      const updated = await tablesDB.updateRow<OnlineGameRow>({
+        databaseId: APPWRITE_DB_ID,
+        tableId: TABLES.GAMES,
+        rowId: gameId,
+        data: {
+          stateJson: JSON.stringify(nextState),
+          turn: nextState.turn === 'R' ? 'w' : 'b',
+          status,
+          winner,
+          endReason: nextState.gameOver ? 'no_moves' : 'none',
+          lastMoveAt: nowIso(),
+        },
+      })
+      if (status === 'completed' && winner !== 'none') {
+        await recordGameOutcome(updated, winner)
+      }
+      return { game: updated } as T
+    }
+
+    const from = String(payload.from || '')
+    const to = String(payload.to || '')
+    const promotion = String(payload.promotion || 'q')
+
+    if (!from || !to) {
+      throw new Error('from and to are required.')
     }
 
     const board = new Chess()
