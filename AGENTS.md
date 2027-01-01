@@ -57,11 +57,11 @@ This document captures the architecture, product rules, and coding standards for
 
 ## 4. Security, Code Quality & Release Policies
 
-- **Zero CRITICAL / HIGH Vulnerability Gate:**
-  - Builds and PRs **must fail** on any introduced or fixable **`CRITICAL`** or **`HIGH`** vulnerability:
-    - **PR Dependency Review** (`actions/dependency-review-action`) fails on `high` or `critical` severity.
-    - **Trivy** (`aquasecurity/trivy-action`) uploads full SARIF (`CRITICAL,HIGH,MEDIUM`) to GitHub Security and fails the build (`exit-code: 1`) on fixable `CRITICAL` or `HIGH` vulnerabilities.
-    - **Go Vulnerability Check** (`govulncheck ./...`) fails on any reachable Go CVE.
+- **Zero CRITICAL / HIGH Vulnerability Gate (Enforced on `main`):**
+  - Security scans run on both `develop` and `main`, while **blocking/failing gates are scoped to `main` (and PRs targeting `main`)** so Dependabot and security-fix PRs can always merge into `develop`:
+    - **PR Dependency Review** (`actions/dependency-review-action`) fails PRs targeting `main` on `high` or `critical` severity.
+    - **Trivy** (`aquasecurity/trivy-action`) uploads full SARIF (`CRITICAL,HIGH,MEDIUM`) to GitHub Security on all branches, reports findings non-blocking on `develop`, and fails the build (`exit-code: 1`) on fixable `CRITICAL` or `HIGH` vulnerabilities on `main` / PRs into `main`.
+    - **Go Vulnerability Check** (`govulncheck ./...`) warns on `develop` and fails builds/PRs targeting `main` on any reachable Go CVE.
 - **Static Analysis & Code Quality (Required Checks):**
   - **Frontend:** `npm run build` (`tsc -b && vite build`) and `npm run lint` (`oxlint src`) must pass with 0 errors.
   - **Backend (Go):** `go vet ./...`, `CGO_ENABLED=0 go build`, and `npm run build:server` must pass cleanly.
