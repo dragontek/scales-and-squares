@@ -22,6 +22,7 @@ const GAME_GROUPS = [
     id: 'reversi',
     label: 'Reversi',
     categories: [
+      { id: 'reversi_pvp', label: 'PvP' },
       { id: 'reversi_easy', label: 'Easy' },
       { id: 'reversi_medium', label: 'Medium' },
       { id: 'reversi_hard', label: 'Hard' },
@@ -31,6 +32,7 @@ const GAME_GROUPS = [
     id: 'connect4',
     label: 'Connect 4',
     categories: [
+      { id: 'connect4_pvp', label: 'PvP' },
       { id: 'connect4_easy', label: 'Easy' },
       { id: 'connect4_medium', label: 'Medium' },
       { id: 'connect4_hard', label: 'Hard' },
@@ -40,6 +42,7 @@ const GAME_GROUPS = [
     id: 'checkers',
     label: 'Checkers',
     categories: [
+      { id: 'checkers_pvp', label: 'PvP' },
       { id: 'checkers_easy', label: 'Easy' },
       { id: 'checkers_medium', label: 'Medium' },
       { id: 'checkers_hard', label: 'Hard' },
@@ -69,7 +72,9 @@ export function LeaderboardPanel({
   const category = activeGroup.categories.some((c) => c.id === selectedCategory)
     ? selectedCategory
     : activeGroup.categories[0].id
-  const effectiveSort: 'wins' | 'rating' = category === 'pvp' ? sortBy : 'wins'
+  const isPvpCategory =
+    category === 'pvp' || category.endsWith('_pvp')
+  const effectiveSort: 'wins' | 'rating' = isPvpCategory ? sortBy : 'wins'
 
   useEffect(() => {
     if (!enabled) return
@@ -95,14 +100,14 @@ export function LeaderboardPanel({
 
   const handleSelectCategory = (next: LeaderboardCategory) => {
     setSelectedCategory(next)
-    setSortBy(next === 'pvp' ? 'rating' : 'wins')
+    setSortBy(next === 'pvp' || next.endsWith('_pvp') ? 'rating' : 'wins')
   }
 
   return (
     <div className="leaderboard-box">
       <div className="leaderboard-header">
         <strong>{activeGroup.label} Standings</strong>
-        {category === 'pvp' && (
+        {isPvpCategory && (
           <div className="leaderboard-tools">
             <select
               className="leaderboard-sort"
@@ -156,7 +161,7 @@ export function LeaderboardPanel({
                 <th scope="col">Player</th>
                 <th scope="col">W-L-D</th>
                 <th scope="col">Win %</th>
-                {category === 'pvp' && <th scope="col">Elo</th>}
+                {isPvpCategory && <th scope="col">Elo</th>}
               </tr>
             </thead>
             <tbody>
@@ -168,7 +173,7 @@ export function LeaderboardPanel({
                     {row.wins}-{row.losses}-{row.draws}
                   </td>
                   <td>{Math.round(row.winRate * 100)}%</td>
-                  {category === 'pvp' && <td>{row.rating}</td>}
+                  {isPvpCategory && <td>{row.rating}</td>}
                 </tr>
               ))}
             </tbody>

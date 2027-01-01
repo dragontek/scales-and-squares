@@ -33,6 +33,8 @@ export const TABLES = {
   LEADERBOARD_STATS: 'leaderboard_stats',
 } as const
 
+export type OnlineGameType = 'chess' | 'reversi' | 'connect4' | 'checkers'
+
 export type LeaderboardCategory =
   | 'pvp'
   | 'beginner'
@@ -40,12 +42,15 @@ export type LeaderboardCategory =
   | 'intermediate'
   | 'advanced'
   | 'master'
+  | 'reversi_pvp'
   | 'reversi_easy'
   | 'reversi_medium'
   | 'reversi_hard'
+  | 'connect4_pvp'
   | 'connect4_easy'
   | 'connect4_medium'
   | 'connect4_hard'
+  | 'checkers_pvp'
   | 'checkers_easy'
   | 'checkers_medium'
   | 'checkers_hard'
@@ -86,6 +91,7 @@ export interface LeaderboardStatRow extends Models.Row {
 
 export interface OnlineGameRow extends Models.Row {
   roomCode: string | null
+  gameType?: OnlineGameType | null
   status: 'waiting' | 'active' | 'completed' | 'abandoned'
   whiteId: string
   blackId: string | null
@@ -93,6 +99,7 @@ export interface OnlineGameRow extends Models.Row {
   blackName: string | null
   fen: string
   movesJson: string
+  stateJson?: string | null
   spectatorsJson?: string
   turn: 'w' | 'b'
   winner: 'white' | 'black' | 'draw' | 'none'
@@ -103,6 +110,7 @@ export interface OnlineGameRow extends Models.Row {
 
 export interface QueueRow extends Models.Row {
   userId: string
+  gameType?: OnlineGameType | null
   displayName: string
   rating: number
   winRate: number
