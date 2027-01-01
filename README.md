@@ -71,7 +71,7 @@ Set these environment variables on the container/binary if you want to offer a s
 
 ### Prerequisites
 - **Node.js 22+**
-- **Go 1.24+** (pure Go SQLite via `modernc.org/sqlite` — no CGO required)
+- **Go 1.27+** (pure Go SQLite via `modernc.org/sqlite` — no CGO required)
 
 ### Build the Single Embedded Executable
 ```bash
