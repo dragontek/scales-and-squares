@@ -1,25 +1,123 @@
-# Chess PWA — Offline Stockfish + Local AI Coach
+# Scales & Squares
 
-An open-source, offline-first chess Progressive Web App built with React, Vite, TypeScript, Stockfish WASM, and an optional on-device WebLLM AI Coach.
+**by Dragontek Software**
 
-## Features
-- **Offline Player vs. Computer**: Powered by `stockfish-19-lite-single.wasm` (~1.8 MB) running in a Web Worker — no COOP/COEP headers required and precached by the PWA service worker.
-- **5 Difficulty Presets**: Beginner, Casual, Intermediate, Advanced, and Master mapped to Stockfish `Skill Level` and search `depth`.
-- **Classic Board & Shaded Staunton Pieces**: Tournament green (`#769656`) and warm cream (`#eeeed2`) board with custom inline SVG pieces, drag-and-drop, and tap-to-move legal indicators.
-- **Full Chess Rules**: Powered by `chess.js` in a persistent ref for accurate Undo, checkmate, stalemate, insufficient material, threefold repetition, and 50-move draw detection.
-- **Optional On-Device AI Coach**: Lazy-loaded `@mlc-ai/web-llm` (`Llama-3.2-1B-Instruct-q4f16_1-MLC`) running locally via WebGPU inside a Web Worker for concise, 1-sentence move commentary. Never auto-downloaded until requested.
+An open-source, offline-first **Progressive Web App (PWA)** multi-game pub tabletop hub with an Old English tavern & medieval dragon aesthetic — packaged as a **single self-contained Go + PocketBase executable** with the React + Vite frontend embedded right inside.
 
-## Local Development
+---
+
+## Games Included
+
+| Game | Offline AI | Pass & Play (2P) | Online PvP & Rooms | Ranked Leaderboards |
+| :--- | :---: | :---: | :---: | :---: |
+| **Chess** | Stockfish 19 WASM (Beginner → Master) | — | Rooms, QR Share, Spectators, Quick Match | PvP Elo + 5 AI tiers |
+| **Reversi (Othello)** | Corner-weighted Alpha-Beta (Easy / Med / Hard) | Yes | Rooms, QR Share, Spectators, Quick Match | PvP Elo + 3 AI tiers |
+| **Connect Four** | Center-out Alpha-Beta (Easy / Med / Hard) | Yes | Rooms, QR Share, Spectators, Quick Match | PvP Elo + 3 AI tiers |
+| **Checkers (Draughts)** | Mandatory-jump Alpha-Beta (Easy / Med / Hard) | Yes | Rooms, QR Share, Spectators, Quick Match | PvP Elo + 3 AI tiers |
+
+---
+
+## Highlights
+
+- **Single Executable Architecture:** Built on [PocketBase](https://pocketbase.io/) (Go + SQLite WAL + Realtime SSE) with `//go:embed all:web/dist` serving the entire PWA, custom server-validated Go game routes (`/api/ss/*`), Auth, and Realtime from one binary.
+- **100% Offline-First PWA:** Installable on iOS, Android, and desktop. Stockfish WASM, all tabletop AIs, sound effects, tutorials, and saved games work completely offline when signed out.
+- **Beginner-Friendly AI Coach & UK Voice:**
+  - Instant Stockfish-grounded coaching in plain everyday English (no cryptic algebraic notation like `Bxh3`).
+  - Optional on-device WebLLM (`@mlc-ai/web-llm`) via WebGPU or optional online LLM proxy.
+  - Instant UK English system voice + optional neural **Kokoro-82M** ONNX TTS (`kokoro-js`), plus spoken "How to Play" tutorials for all 4 games.
+- **Fair Ranked vs. Practice Modes:**
+  - **Signed Out = Offline Practice** (Undo, AI Coach, and voice enabled).
+  - **Signed In = Online Mode** with **Ranked** (tracks W/L on leaderboards; Undo, Coach, and mid-game difficulty changes locked) and **Practice** (unranked with Undo & Coach), plus **Online PvP** rooms with QR code sharing, live spectators, and **Challenge the Winner**.
+- **Subtle Web Audio Sound Effects:** Zero-asset synthesized wooden taps, captures, disc flips, drops, and check/game-over chimes.
+
+---
+
+## Quick Start (Docker)
+
+Run the prebuilt container image from GitHub Container Registry:
+
+```bash
+docker run -d \
+  --name scales-and-squares \
+  -p 8090:8090 \
+  -v pb_data:/pb/pb_data \
+  ghcr.io/dragontek/scales-and-squares:latest
+```
+
+Or with Docker Compose:
+
+```bash
+docker compose up -d
+```
+
+Then open:
+- **App:** `http://localhost:8090/`
+- **PocketBase Admin UI:** `http://localhost:8090/_/` (create your admin account on first boot; all collections and indexes are auto-created automatically).
+
+### Enabling Google & Apple Sign-In
+1. Open the PocketBase Admin UI at `/_/`.
+2. Go to **Collections → `users` → Edit → Options → OAuth2**.
+3. Enable **Google** and/or **Apple** and enter your OAuth client credentials.
+
+### Optional Online AI Coach Proxy
+Set these environment variables on the container/binary if you want to offer a server-side OpenAI-compatible coach:
+- `COACH_API_URL` (e.g. `https://api.openai.com/v1/chat/completions`)
+- `COACH_API_KEY`
+- `COACH_MODEL` (default: `gpt-4o-mini`)
+
+---
+
+## Building from Source
+
+### Prerequisites
+- **Node.js 22+**
+- **Go 1.24+** (pure Go SQLite via `modernc.org/sqlite` — no CGO required)
+
+### Build the Single Embedded Executable
 ```bash
 npm install
+npm run build:server
+./server/scales-and-squares serve --http=0.0.0.0:8090
+```
+
+### Local Development (Hot Reload)
+Run PocketBase in one terminal and Vite in another (Vite proxies `/api` and `/_` to `http://127.0.0.1:8090`):
+
+```bash
+# Terminal 1 — PocketBase Go backend
+cd server && go run . serve --http=127.0.0.1:8090
+
+# Terminal 2 — Vite frontend with HMR
 npm run dev
 ```
 
-## Production Build & Offline Preview
-```bash
-npm run build
-npm run preview
+---
+
+## Project Structure
+
+```text
+├── src/
+│   ├── components/         # Tavern Hub, Settings Drawer, Share QR, Tutorials, Leaderboards
+│   ├── games/
+│   │   ├── reversi/        # Pure rules engine, alpha-beta AI worker, Board UI
+│   │   ├── connect4/       # Pure rules engine, alpha-beta AI worker, Board UI
+│   │   └── checkers/       # Pure rules engine, alpha-beta AI worker, Board UI
+│   ├── hooks/              # Stockfish, WebLLM Coach, Kokoro/UK TTS, PocketBase Auth & Realtime
+│   ├── lib/                # PocketBase client, localStorage helpers, Web Audio SFX
+│   └── utils/              # Stockfish eval classifier & plain-English move translator
+├── server/
+│   ├── main.go             # PocketBase bootstrap & embedded SPA handler
+│   ├── embed.go            # //go:embed all:web/dist
+│   ├── schema.go           # Auto-created PocketBase collections & indexes
+│   ├── games_logic.go      # Server-side Go engines for Reversi, Connect Four, Checkers
+│   └── routes.go           # /api/ss/* authenticated multiplayer, Elo & coach endpoints
+├── scripts/build-server.mjs
+├── Dockerfile
+└── docker-compose.yml
 ```
 
-## Deployment
-Pushes to `main` automatically build and deploy to GitHub Pages via `.github/workflows/deploy.yml` with `VITE_BASE_PATH` set to `/<repo-name>/`.
+---
+
+## License
+
+[MIT](LICENSE) — © Dragontek Software

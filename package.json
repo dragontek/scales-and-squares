@@ -1,7 +1,13 @@
 {
-  "name": "chess-pwa",
+  "name": "scales-and-squares",
+  "description": "Offline-first Old English pub tabletop PWA (Chess, Reversi, Connect Four, Checkers) with a single-binary Go + PocketBase backend.",
+  "license": "MIT",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dragontek/scales-and-squares.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

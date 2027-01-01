@@ -1,4 +1,4 @@
-module github.com/jmondragon/scales-and-squares/server
+module github.com/dragontek/scales-and-squares/server
 
 go 1.27
 
