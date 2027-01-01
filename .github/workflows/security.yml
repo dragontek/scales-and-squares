@@ -36,6 +36,9 @@ jobs:
           cache-dependency-path: server/go.sum
 
       - name: Install frontend dependencies
+        env:
+          # Browser PWA uses onnxruntime-web; skip unused Linux CUDA native binary download
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
         run: npm ci
 
       - name: Typecheck & build frontend

@@ -2,6 +2,7 @@
 FROM --platform=$BUILDPLATFORM node:26-alpine AS web-builder
 WORKDIR /app
 COPY package.json package-lock.json ./
+ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip
 RUN npm ci
 COPY index.html tsconfig*.json vite.config.ts ./
 COPY public ./public
