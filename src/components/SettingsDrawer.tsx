@@ -25,6 +25,7 @@ interface SettingsDrawerProps {
   onClose: () => void
   difficulties: DifficultyPreset[]
   difficultyId: string
+  difficultyLocked: boolean
   onDifficultyChange: (id: string) => void
   isEngineThinking: boolean
   showNotation: boolean
@@ -32,9 +33,6 @@ interface SettingsDrawerProps {
   soundEffectsEnabled: boolean
   onSoundEffectsChange: (enabled: boolean) => void
   effectiveOnline: boolean
-  connectionMode: 'online' | 'offline'
-  networkOnline: boolean
-  onConnectionModeChange: (mode: 'online' | 'offline') => void
   coachEngineMode: CoachEngineMode
   onCoachEngineModeChange: (mode: CoachEngineMode) => void
   coachModelId: string
@@ -71,6 +69,7 @@ export function SettingsDrawer({
   onClose,
   difficulties,
   difficultyId,
+  difficultyLocked,
   onDifficultyChange,
   isEngineThinking,
   showNotation,
@@ -78,9 +77,6 @@ export function SettingsDrawer({
   soundEffectsEnabled,
   onSoundEffectsChange,
   effectiveOnline,
-  connectionMode,
-  networkOnline,
-  onConnectionModeChange,
   coachEngineMode,
   onCoachEngineModeChange,
   coachModelId,
@@ -256,41 +252,26 @@ export function SettingsDrawer({
 
           <div className="drawer-body">
             <section className="drawer-section">
-              <h3>Mode &amp; Board</h3>
+              <h3>Board &amp; Audio</h3>
 
               <label className="drawer-field">
-                <span>Connection Mode</span>
-                <select
-                  value={networkOnline ? connectionMode : 'offline'}
-                  onChange={(e) =>
-                    onConnectionModeChange(
-                      e.target.value as 'online' | 'offline',
-                    )
-                  }
-                  disabled={!networkOnline}
-                >
-                  <option value="online">
-                    Online Mode (PvP, Leaderboards, Online AI)
-                  </option>
-                  <option value="offline">
-                    Offline Mode (Local Stockfish &amp; WebLLM only)
-                  </option>
-                </select>
-              </label>
-
-              <label className="drawer-field">
-                <span>Stockfish Difficulty</span>
+                <span>Chess Difficulty</span>
                 <select
                   value={difficultyId}
                   onChange={(e) => onDifficultyChange(e.target.value)}
-                  disabled={isEngineThinking}
+                  disabled={isEngineThinking || difficultyLocked}
                 >
                   {difficulties.map((preset) => (
                     <option key={preset.id} value={preset.id}>
-                      {preset.label} (Lv {preset.skillLevel} / D{preset.depth})
+                      {preset.label}
                     </option>
                   ))}
                 </select>
+                {difficultyLocked && (
+                  <small className="panel-meta">
+                    Locked during an active game. Start a New Game to change.
+                  </small>
+                )}
               </label>
 
               <label className="drawer-toggle">

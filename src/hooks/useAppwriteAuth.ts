@@ -17,10 +17,9 @@ function readSavedName(): string {
   }
 }
 
-export function useAppwriteAuth(isOnlineMode: boolean) {
+export function useAppwriteAuth(networkOnline: boolean) {
   const [userId, setUserId] = useState<string | null>(null)
   const [userEmail, setUserEmail] = useState<string | null>(null)
-  const [isAnonymous, setIsAnonymous] = useState(false)
   const [displayName, setDisplayNameState] = useState<string>(readSavedName)
   const [profile, setProfile] = useState<ProfileRow | null>(null)
   const [isAuthenticating, setIsAuthenticating] = useState(false)
@@ -43,7 +42,6 @@ export function useAppwriteAuth(isOnlineMode: boolean) {
     ) => {
       setUserId(currentUserId)
       setUserEmail(email)
-      setIsAnonymous(!email)
 
       const nameToUse = (overrideName ?? displayName).trim() || undefined
       const { profile: syncedProfile } = await callChessApi<{
@@ -62,18 +60,26 @@ export function useAppwriteAuth(isOnlineMode: boolean) {
     [displayName, setDisplayName],
   )
 
-  // Restore any existing Appwrite session when Online Mode is active
+  // Restore any existing email-backed Appwrite session when online
   useEffect(() => {
-    if (!isAppwriteConfigured || !isOnlineMode) return
+    if (!isAppwriteConfigured || !networkOnline) return
     let cancelled = false
 
     const restore = async () => {
       try {
         const existing = await account.get()
         if (cancelled) return
+        // Require a real account (ignore legacy anonymous/guest sessions)
+        if (!existing.email) {
+          try {
+            await account.deleteSession({ sessionId: 'current' })
+          } catch {
+            // Ignore cleanup errors
+          }
+          return
+        }
         setUserId(existing.$id)
-        setUserEmail(existing.email || null)
-        setIsAnonymous(!existing.email)
+        setUserEmail(existing.email)
         if (existing.name && !readSavedName()) {
           setDisplayName(existing.name)
         }
@@ -91,10 +97,10 @@ export function useAppwriteAuth(isOnlineMode: boolean) {
             }
           }
         } catch {
-          // Profile sync may fail if function isn't deployed yet; session still valid
+          // Profile sync may fail transiently; session still valid
         }
       } catch {
-        // Not signed in yet — stay signed out until user chooses to sign in
+        // Not signed in — stays in Offline Mode until user signs in
       }
     }
 
@@ -102,7 +108,7 @@ export function useAppwriteAuth(isOnlineMode: boolean) {
     return () => {
       cancelled = true
     }
-  }, [isOnlineMode, setDisplayName])
+  }, [networkOnline, setDisplayName])
 
   const signInWithEmail = useCallback(
     async (email: string, password: string) => {
@@ -189,25 +195,14 @@ export function useAppwriteAuth(isOnlineMode: boolean) {
       setAuthError(null)
 
       try {
-        let current
-        try {
-          current = await account.get()
-        } catch {
-          await account.createAnonymousSession()
-          current = await account.get()
+        const current = await account.get()
+        if (!current.email) {
+          setAuthError('Please sign in with an account to use online features.')
+          return null
         }
-
-        return await syncProfile(
-          current.$id,
-          current.email || null,
-          overrideName,
-        )
-      } catch (err) {
-        setAuthError(
-          err instanceof Error
-            ? err.message
-            : 'Could not connect to Appwrite.',
-        )
+        return await syncProfile(current.$id, current.email, overrideName)
+      } catch {
+        setAuthError('Please sign in to access online rooms and leaderboards.')
         return null
       } finally {
         setIsAuthenticating(false)
@@ -226,7 +221,6 @@ export function useAppwriteAuth(isOnlineMode: boolean) {
     } finally {
       setUserId(null)
       setUserEmail(null)
-      setIsAnonymous(false)
       setProfile(null)
       setIsAuthenticating(false)
     }
@@ -235,8 +229,7 @@ export function useAppwriteAuth(isOnlineMode: boolean) {
   return {
     userId,
     userEmail,
-    isSignedIn: Boolean(userId),
-    isAnonymous,
+    isSignedIn: Boolean(userId && userEmail),
     displayName,
     setDisplayName,
     profile,
