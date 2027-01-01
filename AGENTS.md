@@ -1,0 +1,66 @@
+# AGENTS.md — Scales & Squares Engineering & Product Guide
+
+This document captures the architecture, product rules, and coding standards for **Scales & Squares** by **Dragontek Software** (`github.com/dragontek/scales-and-squares`). AI assistants and contributors should follow these conventions on all changes.
+
+---
+
+## 1. Brand & UX Standards
+
+- **Name & Attribution:** **Scales & Squares** (plural) — **by Dragontek Software** (MIT open-source).
+- **Visual Theme:** Old English pub & medieval dragon tabletop aesthetic (dark walnut wood, antique brass `#c89b3c`, green baize, dragon shield crest).
+- **Mobile-First Layout:**
+  - Keep the Tavern Hub zero-scroll above the fold on mobile (compact top bar → 4-game tab bar → single focused card with `Play` / `Online PvP` / `Leaderboard`).
+  - Buttons, tabs, segmented controls, and badges must stay single-line (`white-space: nowrap`) and never awkwardly wrap words on narrow screens.
+  - Slide-out in-game settings use the right-side `<dialog>` drawer (`SettingsDrawer.tsx`).
+  - Avoid redundant status chrome (e.g., hide engine status badges once ready; let pull-to-refresh handle manual refreshes).
+
+---
+
+## 2. Architecture & Directory Structure
+
+- **Single Self-Contained Executable:**
+  - `server/` is a Go 1.27+ module extending **PocketBase** (`github.com/pocketbase/pocketbase`) with pure-Go SQLite (`modernc.org/sqlite`, `CGO_ENABLED=0`).
+  - `server/embed.go` embeds `server/web/dist/` (copied from Vite's `dist/` by `npm run build:server`) and serves the PWA with SPA fallback while preserving `/api/*` and `/_/*`.
+  - Collections (`users` extensions, `games`, `matchmaking_queue`, `leaderboard_stats`) are auto-created on startup in `server/schema.go`.
+  - All online mutations (`create-room`, `join-room`, `challenge-winner`, `queue-matchmake`, `cancel-matchmake`, `submit-move`, `resign-game`, `record-ai-result`, `online-coach`) run in-process under `/api/ss/*` (`server/routes.go`) with PocketBase auth (`apis.RequireAuth()`). Direct client writes to game/leaderboard tables remain disabled (`null` rules).
+- **Frontend (`src/`):**
+  - React 19 + Vite + TypeScript; **Node.js 24+ LTS compatible** (`"engines": { "node": ">=24.0.0" }`), CI & Docker build on Node 26 Active LTS.
+  - `src/lib/pocketbase.ts` defaults to `window.location.origin` when embedded (or `VITE_POCKETBASE_URL` when hosted separately).
+  - **Game Isolation:** Every game lives under `src/games/<name>/`:
+    - `src/games/chess/` — `useStockfish.ts`, `pieces.tsx` (Chess.com Classic SVG Staunton pieces), `analysis.ts`.
+    - `src/games/reversi/`, `src/games/connect4/`, `src/games/checkers/` — pure rules (`engine.ts`), alpha-beta AI (`ai.ts`, `ai.worker.ts`), and React UI (`Board.tsx`).
+  - Keep Go game rules in `server/games_logic.go` strictly synchronized with the JSON state shapes in `src/games/*/engine.ts`.
+
+---
+
+## 3. Core Product & Gameplay Rules
+
+- **100% Offline-First PWA:**
+  - All 4 games (Stockfish WASM `public/stockfish/stockfish-19-lite-single.*`, tabletop AI workers, Pass-and-Play), Local WebLLM Coach, UK System/Kokoro TTS, tutorials, and synthesized Web Audio SFX (`src/lib/soundEffects.ts`) must work completely offline.
+  - Keep `vite.config.ts` Workbox `navigateFallbackDenylist: [/^\/api\//, /^\/_\//]` intact, and never precache heavy WebLLM/Kokoro/ONNX WASM chunks (cache them on demand with `CacheFirst`).
+- **Account-Gated Online Mode (No Guest Sessions):**
+  - **Signed Out = Offline Mode** (Practice & Pass-and-Play, no anonymous/guest accounts).
+  - **Signed In (Email/Password, Google, or Apple OAuth2) = Online Mode** (Ranked Solo, Online PvP Rooms, QR Share, Spectators, Challenge the Winner, Quick Match, Cross-Device Recent Rooms, Leaderboards).
+- **Game Integrity (Ranked vs. Practice):**
+  - **Ranked Solo (Online):** Counts on leaderboards; **Undo**, **AI Coach**, and **Eval** are disabled/hidden.
+  - **Practice / Offline:** Unranked; **Undo**, **AI Coach**, and **UK Voice** are enabled.
+  - **Difficulty Lock:** Once at least 1 move is played in any game, difficulty (and play mode) must stay locked until the game finishes or the player starts a New Game.
+- **Beginner-Friendly AI & Coaching:**
+  - **Plain-English Coaching:** Never show or speak raw algebraic notation (`Bxh3`, `Nxe5`, `O-O`) in Coach comments, prompts, or badges — always translate to natural English piece + square phrases (`src/games/chess/analysis.ts`).
+  - **UK Voice & Mobile Audio:** Default to instant `en-GB` system speech (`speechSynthesis`) with optional on-demand Kokoro-82M neural UK voices (`bm_george` default). Always unlock `AudioContext` synchronously inside user tap/move handlers for mobile PWAs.
+  - **Approachable Beginner/Easy AI:** Keep Beginner (Chess) and Easy (Reversi, Connect Four, Checkers) genuinely beatable for new players via controlled slip/randomness rates.
+- **State Persistence:**
+  - Persist navigation, settings, solo game boards/undo histories, active online room IDs, and recent/host-created rooms in `localStorage`.
+  - Auto-resume active games on refresh (skipping the splash screen) and re-fetch active online rooms on `document.visibilitychange` for mobile PWA reliability.
+
+---
+
+## 4. Verification, Git & Security
+
+- **Before Committing:**
+  - Frontend changes: run `npm run build` and `npm run lint` (must exit with 0 errors).
+  - Server/Go changes: run `npm run build:server` (or `cd server && go build .`) to verify both the embedded Vite bundle and Go binary compile cleanly.
+- **Git Workflow:**
+  - Use **atomic commits** with **Conventional Commit** messages (`feat(scope):`, `fix(scope):`, `refactor(scope):`, `chore(scope):`, `docs:`).
+- **Security:**
+  - Never commit `.env*` secrets, API keys, `server/pb_data/`, or compiled executables.
