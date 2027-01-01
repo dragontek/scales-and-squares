@@ -502,7 +502,7 @@ function App() {
     setDisplayName,
     isAuthenticating,
     authError,
-    isConfigured: isAppwriteConfigured,
+    isConfigured: isBackendConfigured,
     signInWithEmail,
     signUpWithEmail,
     signInWithOAuth,
@@ -510,7 +510,7 @@ function App() {
     signOut,
   } = useAuth(networkOnline)
 
-  const effectiveOnline = networkOnline && isAppwriteConfigured && isSignedIn
+  const effectiveOnline = networkOnline && isBackendConfigured && isSignedIn
   const isChessRanked =
     gameMode === 'ai' && activeChessMatchKind === 'ranked' && effectiveOnline
 
@@ -552,7 +552,7 @@ function App() {
       restoredOnlineRef.current ||
       !savedOnlineRef ||
       !effectiveOnline ||
-      !isAppwriteConfigured
+      !isBackendConfigured
     ) {
       return
     }
@@ -584,7 +584,7 @@ function App() {
   }, [
     effectiveOnline,
     ensureSignedIn,
-    isAppwriteConfigured,
+    isBackendConfigured,
     restoreGame,
     savedOnlineRef,
     userId,
@@ -815,7 +815,7 @@ function App() {
     ],
   )
 
-  // Compute PvP board state derived from the Realtime Appwrite document
+  // Compute PvP board state derived from the Realtime PocketBase record
   const pvpDerived = useMemo(() => {
     if (!onlineGame) return null
     const chess = new Chess()
@@ -1407,7 +1407,7 @@ function App() {
           hasActiveChessGame={hasActiveGame}
           isEngineReady={isEngineReady}
           networkOnline={networkOnline}
-          isAppwriteConfigured={isAppwriteConfigured}
+          isBackendConfigured={isBackendConfigured}
           difficulties={DIFFICULTIES}
           chessDifficultyId={difficultyId}
           onChessDifficultyChange={setDifficultyId}

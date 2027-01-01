@@ -15,7 +15,7 @@ interface StartScreenProps {
   hasActiveChessGame: boolean
   isEngineReady: boolean
   networkOnline: boolean
-  isAppwriteConfigured: boolean
+  isBackendConfigured: boolean
   difficulties: DifficultyPreset[]
   chessDifficultyId: string
   onChessDifficultyChange: (id: string) => void
@@ -104,7 +104,7 @@ export function StartScreen({
   hasActiveChessGame,
   isEngineReady,
   networkOnline,
-  isAppwriteConfigured,
+  isBackendConfigured,
   difficulties,
   chessDifficultyId,
   onChessDifficultyChange,
@@ -156,7 +156,7 @@ export function StartScreen({
   const [password, setPassword] = useState('')
   const [roomCode, setRoomCode] = useState(initialRoomCode)
 
-  const canGoOnline = networkOnline && isAppwriteConfigured
+  const canGoOnline = networkOnline && isBackendConfigured
   const isOnlineActive = canGoOnline && isSignedIn
   const actionDisabled = !isOnlineActive || isAuthenticating || isMultiplayerBusy
 

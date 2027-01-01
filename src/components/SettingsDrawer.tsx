@@ -309,7 +309,7 @@ export function SettingsDrawer({
                   <h3>AI Coach Engine</h3>
                   <p className="panel-meta">
                     {coachEngineMode === 'online'
-                      ? 'Online Cloud Coach (via Appwrite)'
+                      ? 'Online Cloud Coach (via Server)'
                       : 'On-device WebGPU commentary'}
                   </p>
                 </div>
