@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { LeaderboardPanel } from './LeaderboardPanel'
 import { InstallBanner } from './InstallBanner'
+import type { RecentRoomEntry } from '../hooks/useMultiplayerGame'
 
 export type HubGameId = 'chess' | 'reversi' | 'connect4' | 'checkers'
 
@@ -37,6 +38,9 @@ interface StartScreenProps {
   onOpenTutorial: (game: HubGameId) => void
   onCreateRoom: () => void
   onJoinRoom: (code: string) => void
+  recentRooms: RecentRoomEntry[]
+  onReopenRoom: (entry: RecentRoomEntry) => void
+  onRemoveRecentRoom: (gameId: string) => void
   onStartQuickMatch: () => void
   onCancelQuickMatch: () => void
   canPromptInstall: boolean
@@ -79,6 +83,9 @@ export function StartScreen({
   onOpenTutorial,
   onCreateRoom,
   onJoinRoom,
+  recentRooms,
+  onReopenRoom,
+  onRemoveRecentRoom,
   onStartQuickMatch,
   onCancelQuickMatch,
   canPromptInstall,
@@ -515,6 +522,67 @@ export function StartScreen({
                 </button>
               )}
             </div>
+
+            {recentRooms.length > 0 && (
+              <div className="recent-rooms">
+                <div className="recent-rooms-header">
+                  <span>My &amp; Recent Rooms</span>
+                  <span className="panel-meta">{recentRooms.length}</span>
+                </div>
+                <ul className="recent-rooms-list">
+                  {recentRooms.map((room) => {
+                    const statusLabel =
+                      room.status === 'waiting'
+                        ? 'Waiting'
+                        : room.status === 'active'
+                          ? 'In Progress'
+                          : 'Finished'
+                    return (
+                      <li key={room.gameId} className="recent-room-item">
+                        <div className="recent-room-info">
+                          <div className="recent-room-top">
+                            <strong className="recent-room-code">
+                              {room.roomCode || 'Quick Match'}
+                            </strong>
+                            {room.createdByMe && (
+                              <span className="recent-room-tag">Host</span>
+                            )}
+                            <span
+                              className={`recent-room-status recent-room-status-${room.status}`}
+                            >
+                              {statusLabel}
+                            </span>
+                          </div>
+                          <span className="recent-room-players">
+                            {room.whiteName} vs{' '}
+                            {room.blackName || 'Open seat'}
+                          </span>
+                        </div>
+                        <div className="recent-room-actions">
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            disabled={actionDisabled}
+                            onClick={() => onReopenRoom(room)}
+                          >
+                            Open
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm recent-room-remove"
+                            onClick={() => onRemoveRecentRoom(room.gameId)}
+                            aria-label={`Remove room ${room.roomCode || room.gameId}`}
+                            title="Remove from list"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            )}
 
             <button
               type="button"

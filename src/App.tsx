@@ -11,6 +11,7 @@ import { useLocalCoach } from './hooks/useLocalCoach'
 import { useKokoroTTS } from './hooks/useKokoroTTS'
 import { useAppwriteAuth } from './hooks/useAppwriteAuth'
 import {
+  type RecentRoomEntry,
   readSavedOnlineGame,
   useMultiplayerGame,
 } from './hooks/useMultiplayerGame'
@@ -450,6 +451,7 @@ function App() {
 
   const {
     activeGame: onlineGame,
+    recentRooms,
     myColor,
     myRole,
     spectators,
@@ -458,6 +460,8 @@ function App() {
     error: mpError,
     createRoom,
     joinRoom,
+    reopenRoom,
+    removeRecentRoom,
     startQuickMatch,
     cancelQuickMatch,
     submitOnlineMove,
@@ -988,6 +992,21 @@ function App() {
     [clearSelection, ensureSignedIn, joinRoom],
   )
 
+  const handleReopenRoom = useCallback(
+    async (entry: RecentRoomEntry) => {
+      const auth = await ensureSignedIn()
+      if (!auth) return
+      const game = await reopenRoom(entry, auth.profile.displayName)
+      if (game) {
+        clearSelection()
+        setSelectedGame('chess')
+        setGameMode('pvp')
+        setScreen('chess')
+      }
+    },
+    [clearSelection, ensureSignedIn, reopenRoom],
+  )
+
   const handleStartQuickMatch = useCallback(async () => {
     const auth = await ensureSignedIn()
     if (!auth) return
@@ -1251,6 +1270,9 @@ function App() {
           onOpenTutorial={handleOpenTutorial}
           onCreateRoom={() => void handleCreateRoom()}
           onJoinRoom={(code) => void handleJoinRoom(code)}
+          recentRooms={recentRooms}
+          onReopenRoom={(entry) => void handleReopenRoom(entry)}
+          onRemoveRecentRoom={removeRecentRoom}
           onStartQuickMatch={() => void handleStartQuickMatch()}
           onCancelQuickMatch={() => void cancelQuickMatch()}
           canPromptInstall={canPromptInstall}
