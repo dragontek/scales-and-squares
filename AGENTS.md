@@ -55,13 +55,22 @@ This document captures the architecture, product rules, and coding standards for
 
 ---
 
-## 4. Verification, Git & Security
+## 4. Security, Code Quality & Release Policies
 
-- **Before Committing:**
-  - Frontend changes: run `npm run build` and `npm run lint` (must exit with 0 errors).
-  - Server/Go changes: run `npm run build:server` (or `cd server && go build .`) to verify both the embedded Vite bundle and Go binary compile cleanly.
-- **Git Workflow & Releases:**
-  - **Branching model:** Never push directly to `main`. Day-to-day work happens on `develop` (repo owner may push directly; all other contributors branch off `develop` and open PRs into `develop`). Merging `develop` → `main` via Pull Request automatically triggers **Semantic Release** (`.github/workflows/release.yml`), creating the next `vX.Y.Z` tag and GitHub Release with multi-arch binaries and an SPDX SBOM attached.
+- **Zero CRITICAL / HIGH Vulnerability Gate:**
+  - Builds and PRs **must fail** on any introduced or fixable **`CRITICAL`** or **`HIGH`** vulnerability:
+    - **PR Dependency Review** (`actions/dependency-review-action`) fails on `high` or `critical` severity.
+    - **Trivy** (`aquasecurity/trivy-action`) uploads full SARIF (`CRITICAL,HIGH,MEDIUM`) to GitHub Security and fails the build (`exit-code: 1`) on fixable `CRITICAL` or `HIGH` vulnerabilities.
+    - **Go Vulnerability Check** (`govulncheck ./...`) fails on any reachable Go CVE.
+- **Static Analysis & Code Quality (Required Checks):**
+  - **Frontend:** `npm run build` (`tsc -b && vite build`) and `npm run lint` (`oxlint src`) must pass with 0 errors.
+  - **Backend (Go):** `go vet ./...`, `CGO_ENABLED=0 go build`, and `npm run build:server` must pass cleanly.
+  - **CodeQL SAST:** Runs on `javascript-typescript` and `go` for every push, PR, and weekly schedule.
+- **Supply Chain & Secrets:**
+  - **SBOM:** Anchore SPDX JSON (`scales-and-squares.spdx.json`) is generated on every security run and attached to every GitHub Release alongside `checksums.txt`.
+  - **Dependabot:** Automated vulnerability alerts, security fixes, and weekly version-update PRs targeting `develop` (`npm`, `gomod`, `docker`, `github-actions`).
+  - **Secret Scanning & Push Protection:** Enabled on the repository; never commit `.env*` secrets, API keys, `server/pb_data/`, or compiled executables.
+- **Git Workflow & Semantic Releases:**
+  - **Branching model:** Never push directly to `main` (enforced for all users including admins). Day-to-day work happens on `develop` (repo owner may push directly; all other contributors branch off `develop` and open PRs into `develop`).
+  - **Releases:** Merging `develop` → `main` via Pull Request automatically triggers **Semantic Release** (`.github/workflows/release.yml`), creating the next `vX.Y.Z` tag and GitHub Release with all 7 multi-arch `.zip` binaries, `checksums.txt`, SPDX SBOM, and `linux/amd64` + `linux/arm64` Docker images on GHCR.
   - Use **atomic commits** with **Conventional Commit** messages (`feat(scope):`, `fix(scope):`, `refactor(scope):`, `chore(scope):`, `docs:`) — commit types drive semantic version bumps (`fix`/`perf`/`refactor` → patch, `feat` → minor, `!` / `BREAKING CHANGE:` → major).
-- **Security:**
-  - Never commit `.env*` secrets, API keys, `server/pb_data/`, or compiled executables.
