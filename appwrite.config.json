@@ -17,7 +17,9 @@
       "enabled": true,
       "rowSecurity": false,
       "$permissions": [
-        "read(\"users\")"
+        "read(\"users\")",
+        "create(\"users\")",
+        "update(\"users\")"
       ],
       "columns": [
         { "key": "displayName", "type": "varchar", "size": 32, "required": true },
@@ -37,9 +39,11 @@
       "databaseId": "chess_db",
       "name": "Games",
       "enabled": true,
-      "rowSecurity": true,
+      "rowSecurity": false,
       "$permissions": [
-        "read(\"users\")"
+        "read(\"users\")",
+        "create(\"users\")",
+        "update(\"users\")"
       ],
       "columns": [
         { "key": "roomCode", "type": "varchar", "size": 8, "required": false },
@@ -69,9 +73,12 @@
       "databaseId": "chess_db",
       "name": "Matchmaking Queue",
       "enabled": true,
-      "rowSecurity": true,
+      "rowSecurity": false,
       "$permissions": [
-        "read(\"users\")"
+        "read(\"users\")",
+        "create(\"users\")",
+        "update(\"users\")",
+        "delete(\"users\")"
       ],
       "columns": [
         { "key": "userId", "type": "varchar", "size": 64, "required": true },
@@ -93,7 +100,9 @@
       "enabled": true,
       "rowSecurity": false,
       "$permissions": [
-        "read(\"any\")"
+        "read(\"any\")",
+        "create(\"users\")",
+        "update(\"users\")"
       ],
       "columns": [
         { "key": "userId", "type": "varchar", "size": 64, "required": true },

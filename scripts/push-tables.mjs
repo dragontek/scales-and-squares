@@ -137,7 +137,15 @@ for (const table of config.tables || []) {
     console.log(`+ table ${table.$id}`)
   } catch (err) {
     if (isAlreadyExists(err)) {
-      console.log(`= table ${table.$id} already exists`)
+      await tablesDB.updateTable({
+        databaseId: table.databaseId,
+        tableId: table.$id,
+        name: table.name,
+        permissions: table.$permissions,
+        rowSecurity: table.rowSecurity,
+        enabled: table.enabled,
+      })
+      console.log(`= table ${table.$id} already exists (permissions synced)`)
     } else {
       throw err
     }
