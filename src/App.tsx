@@ -9,7 +9,7 @@ import {
 import { type EngineEvaluation, useStockfish } from './hooks/useStockfish'
 import { useLocalCoach } from './hooks/useLocalCoach'
 import { useKokoroTTS } from './hooks/useKokoroTTS'
-import { useAppwriteAuth } from './hooks/useAppwriteAuth'
+import { useAuth } from './hooks/useAuth'
 import {
   type RecentRoomEntry,
   readSavedOnlineGame,
@@ -49,7 +49,7 @@ import {
   type LeaderboardCategory,
   type OnlineGameRow,
   recordAiGameResult,
-} from './lib/appwrite'
+} from './lib/pocketbase'
 import './App.css'
 
 const DIFFICULTIES: DifficultyPreset[] = [
@@ -508,7 +508,7 @@ function App() {
     signInWithOAuth,
     ensureSignedIn,
     signOut,
-  } = useAppwriteAuth(networkOnline)
+  } = useAuth(networkOnline)
 
   const effectiveOnline = networkOnline && isAppwriteConfigured && isSignedIn
   const isChessRanked =
@@ -724,7 +724,10 @@ function App() {
               : 'loss'
             : 'draw'
           void recordAiGameResult(
-            difficulty.id as Exclude<LeaderboardCategory, 'pvp'>,
+            difficulty.id as Exclude<
+              LeaderboardCategory,
+              'pvp' | 'reversi_pvp' | 'connect4_pvp' | 'checkers_pvp'
+            >,
             outcome,
             displayName || undefined,
           ).catch(() => {})
@@ -777,7 +780,10 @@ function App() {
                   : 'loss'
                 : 'draw'
               void recordAiGameResult(
-                difficulty.id as Exclude<LeaderboardCategory, 'pvp'>,
+                difficulty.id as Exclude<
+                  LeaderboardCategory,
+                  'pvp' | 'reversi_pvp' | 'connect4_pvp' | 'checkers_pvp'
+                >,
                 outcome,
                 displayName || undefined,
               ).catch(() => {})
@@ -834,11 +840,11 @@ function App() {
       return
     }
     const moveCount = pvpDerived.history.length
-    const key = `${onlineGame.$id}:${moveCount}`
+    const key = `${onlineGame.id}:${moveCount}`
     const prevKey = lastPvpSoundKeyRef.current
     lastPvpSoundKeyRef.current = key
 
-    if (!prevKey || !prevKey.startsWith(`${onlineGame.$id}:`)) {
+    if (!prevKey || !prevKey.startsWith(`${onlineGame.id}:`)) {
       return
     }
     const prevCount = Number.parseInt(prevKey.split(':')[1] || '0', 10)
@@ -1109,7 +1115,7 @@ function App() {
       if (!effectiveOnline || !isSignedIn) return
       const category = `${gamePrefix}_${diff}` as Exclude<
         LeaderboardCategory,
-        'pvp'
+        'pvp' | 'reversi_pvp' | 'connect4_pvp' | 'checkers_pvp'
       >
       void recordAiGameResult(
         category,
@@ -1429,7 +1435,9 @@ function App() {
             const res = await signUpWithEmail(email, password, name)
             return Boolean(res)
           }}
-          onSignInOAuth={signInWithOAuth}
+          onSignInOAuth={(provider) => {
+            void signInWithOAuth(provider)
+          }}
           onSignOut={async () => {
             leaveOnlineGame()
             await signOut()
@@ -1457,7 +1465,7 @@ function App() {
         <ReversiBoard
           key={
             gameMode === 'pvp' && onlineGame?.gameType === 'reversi'
-              ? `reversi-pvp-${onlineGame.$id}`
+              ? `reversi-pvp-${onlineGame.id}`
               : tabletopLaunchConfig?.game === 'reversi'
                 ? tabletopLaunchConfig.nonce
                 : 'reversi-restored'
@@ -1506,7 +1514,7 @@ function App() {
         <Connect4Board
           key={
             gameMode === 'pvp' && onlineGame?.gameType === 'connect4'
-              ? `connect4-pvp-${onlineGame.$id}`
+              ? `connect4-pvp-${onlineGame.id}`
               : tabletopLaunchConfig?.game === 'connect4'
                 ? tabletopLaunchConfig.nonce
                 : 'connect4-restored'
@@ -1555,7 +1563,7 @@ function App() {
         <CheckersBoard
           key={
             gameMode === 'pvp' && onlineGame?.gameType === 'checkers'
-              ? `checkers-pvp-${onlineGame.$id}`
+              ? `checkers-pvp-${onlineGame.id}`
               : tabletopLaunchConfig?.game === 'checkers'
                 ? tabletopLaunchConfig.nonce
                 : 'checkers-restored'

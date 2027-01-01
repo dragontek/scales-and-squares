@@ -7,6 +7,12 @@ const base = process.env.VITE_BASE_PATH ?? '/'
 // https://vite.dev/config/
 export default defineConfig({
   base,
+  server: {
+    proxy: {
+      '/api': 'http://127.0.0.1:8090',
+      '/_': 'http://127.0.0.1:8090',
+    },
+  },
   worker: {
     format: 'es',
   },
@@ -65,6 +71,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Never intercept PocketBase API or Admin UI routes in the PWA service worker
+        navigateFallbackDenylist: [/^\/api\//, /^\/_\//],
         // Allow caching stockfish-19-lite-single.wasm (~1.8 MB) for full offline play
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,wasm}'],

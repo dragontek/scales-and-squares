@@ -113,10 +113,10 @@ export function CheckersBoard({
       lastOnlineMoveRef.current = null
       return
     }
-    const key = `${online.game.$id}:${online.game.lastMoveAt}`
+    const key = `${online.game.id}:${online.game.lastMoveAt}`
     const prev = lastOnlineMoveRef.current
     lastOnlineMoveRef.current = key
-    if (prev && prev.startsWith(`${online.game.$id}:`) && prev !== key) {
+    if (prev && prev.startsWith(`${online.game.id}:`) && prev !== key) {
       playSoundEffect(displayState.gameOver ? 'gameover' : 'move')
     }
   }, [displayState.gameOver, online])

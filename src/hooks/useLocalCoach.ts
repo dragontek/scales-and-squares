@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { InitProgressReport, MLCEngineInterface } from '@mlc-ai/web-llm'
 import type { MoveAnalysis, MoveQuality } from '../utils/chessAnalysis'
-import { callChessApi, isAppwriteConfigured } from '../lib/appwrite'
+import { callGameApi, isBackendConfigured } from '../lib/pocketbase'
 
 export interface CoachModelOption {
   id: string
@@ -200,19 +200,21 @@ export function useLocalCoach() {
         recentTextsRef.current.slice(0, 3),
       )
 
-      // Online AI Coach mode (uses Appwrite function when Online Mode is active)
+      // Online AI Coach mode (uses PocketBase Go endpoint when Online Mode is active)
       if (
         engineMode === 'online' &&
         options?.onlineAllowed &&
-        isAppwriteConfigured
+        isBackendConfigured
       ) {
         setIsCommenting(true)
         setError(null)
         try {
-          const { comment } = await callChessApi<{ comment?: string }>({
-            action: 'online-coach',
-            prompt: userPrompt,
-          })
+          const { comment } = await callGameApi<{ comment?: string }>(
+            'online-coach',
+            {
+              prompt: userPrompt,
+            },
+          )
           if (currentRequestId !== requestIdRef.current) return null
           const text = comment?.trim() || analysis.fallbackSummary
           recentTextsRef.current = [text, ...recentTextsRef.current.slice(0, 4)]

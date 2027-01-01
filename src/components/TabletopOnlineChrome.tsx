@@ -1,4 +1,4 @@
-import type { OnlineGameRow } from '../lib/appwrite'
+import type { OnlineGameRow } from '../lib/pocketbase'
 import type { SpectatorInfo } from '../hooks/useMultiplayerGame'
 
 export interface TabletopOnlineProps {

@@ -3,7 +3,7 @@ import {
   fetchLeaderboardByCategory,
   type LeaderboardCategory,
   type LeaderboardStatRow,
-} from '../lib/appwrite'
+} from '../lib/pocketbase'
 
 const GAME_GROUPS = [
   {
@@ -166,7 +166,7 @@ export function LeaderboardPanel({
             </thead>
             <tbody>
               {rows.map((row, idx) => (
-                <tr key={row.$id}>
+                <tr key={row.id}>
                   <th scope="row">{idx + 1}</th>
                   <td>{row.displayName}</td>
                   <td>
