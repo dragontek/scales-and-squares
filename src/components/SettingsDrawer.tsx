@@ -29,6 +29,8 @@ interface SettingsDrawerProps {
   isEngineThinking: boolean
   showNotation: boolean
   onShowNotationChange: (show: boolean) => void
+  soundEffectsEnabled: boolean
+  onSoundEffectsChange: (enabled: boolean) => void
   effectiveOnline: boolean
   connectionMode: 'online' | 'offline'
   networkOnline: boolean
@@ -73,6 +75,8 @@ export function SettingsDrawer({
   isEngineThinking,
   showNotation,
   onShowNotationChange,
+  soundEffectsEnabled,
+  onSoundEffectsChange,
   effectiveOnline,
   connectionMode,
   networkOnline,
@@ -295,6 +299,15 @@ export function SettingsDrawer({
                   type="checkbox"
                   checked={showNotation}
                   onChange={(e) => onShowNotationChange(e.target.checked)}
+                />
+              </label>
+
+              <label className="drawer-toggle">
+                <span>Move sound effects</span>
+                <input
+                  type="checkbox"
+                  checked={soundEffectsEnabled}
+                  onChange={(e) => onSoundEffectsChange(e.target.checked)}
                 />
               </label>
 

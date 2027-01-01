@@ -9,6 +9,7 @@ import {
 } from './engine'
 import type { ReversiDifficulty } from './ai'
 import { readStorage, writeStorage } from '../../lib/storage'
+import { playSoundEffect } from '../../lib/soundEffects'
 
 const REVERSI_STORAGE_KEY = 'ss-reversi-state-v1'
 
@@ -94,6 +95,7 @@ export function ReversiBoard({
         if (prev.gameOver || prev.turn !== 'W') return prev
         const next = applyReversiMove(prev, move.row, move.col)
         if (!next) return prev
+        playSoundEffect(next.gameOver ? 'gameover' : 'flip')
         setHistory((h) => [...h, prev])
         return next
       })
@@ -167,6 +169,7 @@ export function ReversiBoard({
       const next = applyReversiMove(state, row, col)
       if (!next) return
 
+      playSoundEffect(next.gameOver ? 'gameover' : 'flip')
       setHistory((prev) => [...prev, state])
       setState(next)
     },

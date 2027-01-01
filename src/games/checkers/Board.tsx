@@ -10,6 +10,7 @@ import {
 } from './engine'
 import type { CheckersDifficulty } from './ai'
 import { readStorage, writeStorage } from '../../lib/storage'
+import { playSoundEffect } from '../../lib/soundEffects'
 
 const CHECKERS_STORAGE_KEY = 'ss-checkers-state-v1'
 
@@ -99,6 +100,13 @@ export function CheckersBoard({
         if (prev.gameOver || prev.turn !== 'B') return prev
         const next = applyCheckersMove(prev, move)
         if (!next) return prev
+        playSoundEffect(
+          next.gameOver
+            ? 'gameover'
+            : move.captures.length > 0
+              ? 'capture'
+              : 'move',
+        )
         setHistory((h) => [...h, prev])
         return next
       })
@@ -181,6 +189,13 @@ export function CheckersBoard({
       if (targetMove) {
         const next = applyCheckersMove(state, targetMove)
         if (next) {
+          playSoundEffect(
+            next.gameOver
+              ? 'gameover'
+              : targetMove.captures.length > 0
+                ? 'capture'
+                : 'move',
+          )
           setHistory((prev) => [...prev, state])
           setState(next)
           setSelected(null)

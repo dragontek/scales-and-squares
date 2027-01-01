@@ -16,6 +16,11 @@ import {
   useMultiplayerGame,
 } from './hooks/useMultiplayerGame'
 import { readStorage, writeStorage } from './lib/storage'
+import {
+  isSoundEffectsEnabled,
+  playSoundEffect,
+  setSoundEffectsEnabled,
+} from './lib/soundEffects'
 import { useInstallPrompt } from './hooks/useInstallPrompt'
 import { classicPieces } from './components/ClassicPieces'
 import { SplashScreen } from './components/SplashScreen'
@@ -332,6 +337,18 @@ function App() {
   const [showNotation, setShowNotation] = useState(
     () => savedAppState?.showNotation ?? true,
   )
+  const [soundEffectsEnabled, setSoundEffectsEnabledState] = useState<boolean>(
+    isSoundEffectsEnabled,
+  )
+  const lastPvpSoundKeyRef = useRef<string | null>(null)
+
+  const handleSoundEffectsChange = useCallback((enabled: boolean) => {
+    setSoundEffectsEnabledState(enabled)
+    setSoundEffectsEnabled(enabled)
+    if (enabled) {
+      playSoundEffect('move')
+    }
+  }, [])
 
   const [snapshot, setSnapshot] = useState<GameSnapshot>(() =>
     createSnapshot(initialChess),
@@ -578,6 +595,15 @@ function App() {
         try {
           const blackMove = game.move({ from, to, promotion })
           if (blackMove) {
+            playSoundEffect(
+              game.isGameOver()
+                ? 'gameover'
+                : game.inCheck()
+                  ? 'check'
+                  : blackMove.captured
+                    ? 'capture'
+                    : 'move',
+            )
             syncFromGame()
             if (!game.isGameOver()) {
               void primePreMoveEval(game.fen(), session)
@@ -682,6 +708,15 @@ function App() {
       try {
         const blackMove = game.move({ from, to, promotion })
         if (blackMove) {
+          playSoundEffect(
+            game.isGameOver()
+              ? 'gameover'
+              : game.inCheck()
+                ? 'check'
+                : blackMove.captured
+                  ? 'capture'
+                  : 'move',
+          )
           syncFromGame()
           if (game.isGameOver()) {
             if (
@@ -746,6 +781,35 @@ function App() {
   const activeSnapshot =
     gameMode === 'pvp' && pvpDerived ? pvpDerived : snapshot
 
+  // Play subtle sound effects when a new online PvP move arrives (yours or opponent's)
+  useEffect(() => {
+    if (gameMode !== 'pvp' || !onlineGame || !pvpDerived) {
+      lastPvpSoundKeyRef.current = null
+      return
+    }
+    const moveCount = pvpDerived.history.length
+    const key = `${onlineGame.$id}:${moveCount}`
+    const prevKey = lastPvpSoundKeyRef.current
+    lastPvpSoundKeyRef.current = key
+
+    if (!prevKey || !prevKey.startsWith(`${onlineGame.$id}:`)) {
+      return
+    }
+    const prevCount = Number.parseInt(prevKey.split(':')[1] || '0', 10)
+    if (moveCount > prevCount) {
+      const lastSan = pvpDerived.history[moveCount - 1] || ''
+      if (onlineGame.status === 'completed' || pvpDerived.isCheckmate || pvpDerived.isDraw) {
+        playSoundEffect('gameover')
+      } else if (pvpDerived.inCheck || lastSan.includes('+') || lastSan.includes('#')) {
+        playSoundEffect('check')
+      } else if (lastSan.includes('x')) {
+        playSoundEffect('capture')
+      } else {
+        playSoundEffect('move')
+      }
+    }
+  }, [gameMode, onlineGame, pvpDerived])
+
   const attemptMove = useCallback(
     (from: string, to: string): boolean => {
       if (gameMode === 'pvp') {
@@ -784,6 +848,16 @@ function App() {
       try {
         const move = game.move({ from, to, promotion: 'q' })
         if (!move) return false
+
+        playSoundEffect(
+          game.isGameOver()
+            ? 'gameover'
+            : game.inCheck()
+              ? 'check'
+              : move.captured
+                ? 'capture'
+                : 'move',
+        )
 
         if (autoSpeak) {
           unlockAudio()
@@ -1185,6 +1259,8 @@ function App() {
         isEngineThinking={isEngineThinking}
         showNotation={showNotation}
         onShowNotationChange={setShowNotation}
+        soundEffectsEnabled={soundEffectsEnabled}
+        onSoundEffectsChange={handleSoundEffectsChange}
         effectiveOnline={effectiveOnline && isAppwriteConfigured}
         connectionMode={connectionMode}
         networkOnline={networkOnline}

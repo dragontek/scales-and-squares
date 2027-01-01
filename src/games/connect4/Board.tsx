@@ -8,6 +8,7 @@ import {
 } from './engine'
 import type { Connect4Difficulty } from './ai'
 import { readStorage, writeStorage } from '../../lib/storage'
+import { playSoundEffect } from '../../lib/soundEffects'
 
 const CONNECT4_STORAGE_KEY = 'ss-connect4-state-v1'
 
@@ -97,6 +98,7 @@ export function Connect4Board({
         if (prev.gameOver || prev.turn !== 'Y') return prev
         const next = applyConnect4Move(prev, col)
         if (!next) return prev
+        playSoundEffect(next.gameOver ? 'gameover' : 'drop')
         setHistory((h) => [...h, prev])
         return next
       })
@@ -153,6 +155,7 @@ export function Connect4Board({
       if (!canHumanDrop) return
       const next = applyConnect4Move(state, col)
       if (!next) return
+      playSoundEffect(next.gameOver ? 'gameover' : 'drop')
       setHistory((prev) => [...prev, state])
       setState(next)
     },
