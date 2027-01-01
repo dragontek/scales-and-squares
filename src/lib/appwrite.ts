@@ -119,6 +119,13 @@ export async function callChessApi<T>(
     )
   }
 
+  // Handle TablesDB multiplayer & leaderboard actions directly from the browser
+  // so self-hosted Appwrite instances never depend on function-to-API loopback.
+  if (payload.action !== 'online-coach') {
+    const { handleDirectTablesAction } = await import('./tablesMultiplayer')
+    return await handleDirectTablesAction<T>(payload)
+  }
+
   const execution = await functions.createExecution({
     functionId: APPWRITE_FUNCTION_ID,
     body: JSON.stringify(payload),
