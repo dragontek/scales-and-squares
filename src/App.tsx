@@ -6,7 +6,7 @@ import {
   type PieceDropHandlerArgs,
   type SquareHandlerArgs,
 } from 'react-chessboard'
-import { type EngineEvaluation, useStockfish } from './hooks/useStockfish'
+import { type EngineEvaluation, useStockfish } from './games/chess/useStockfish'
 import { useLocalCoach } from './hooks/useLocalCoach'
 import { useKokoroTTS } from './hooks/useKokoroTTS'
 import { useAuth } from './hooks/useAuth'
@@ -22,7 +22,7 @@ import {
   setSoundEffectsEnabled,
 } from './lib/soundEffects'
 import { useInstallPrompt } from './hooks/useInstallPrompt'
-import { classicPieces } from './components/ClassicPieces'
+import { classicPieces } from './games/chess/pieces'
 import { SplashScreen } from './components/SplashScreen'
 import {
   type HubGameId,
@@ -44,7 +44,7 @@ import {
   buildMoveAnalysis,
   formatEvalLabel,
   type MoveQuality,
-} from './utils/chessAnalysis'
+} from './games/chess/analysis'
 import {
   type LeaderboardCategory,
   type OnlineGameRow,

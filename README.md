@@ -99,12 +99,12 @@ npm run dev
 ├── src/
 │   ├── components/         # Tavern Hub, Settings Drawer, Share QR, Tutorials, Leaderboards
 │   ├── games/
+│   │   ├── chess/          # Stockfish hook, classic SVG pieces, plain-English move analysis
 │   │   ├── reversi/        # Pure rules engine, alpha-beta AI worker, Board UI
 │   │   ├── connect4/       # Pure rules engine, alpha-beta AI worker, Board UI
 │   │   └── checkers/       # Pure rules engine, alpha-beta AI worker, Board UI
-│   ├── hooks/              # Stockfish, WebLLM Coach, Kokoro/UK TTS, PocketBase Auth & Realtime
-│   ├── lib/                # PocketBase client, localStorage helpers, Web Audio SFX
-│   └── utils/              # Stockfish eval classifier & plain-English move translator
+│   ├── hooks/              # WebLLM Coach, Kokoro/UK TTS, PocketBase Auth & Realtime
+│   └── lib/                # PocketBase client, localStorage helpers, Web Audio SFX
 ├── server/
 │   ├── main.go             # PocketBase bootstrap & embedded SPA handler
 │   ├── embed.go            # //go:embed all:web/dist

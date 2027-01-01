@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { InitProgressReport, MLCEngineInterface } from '@mlc-ai/web-llm'
-import type { MoveAnalysis, MoveQuality } from '../utils/chessAnalysis'
+import type { MoveAnalysis, MoveQuality } from '../games/chess/analysis'
 import { callGameApi, isBackendConfigured } from '../lib/pocketbase'
 
 export interface CoachModelOption {

@@ -1,5 +1,5 @@
 import { Chess, type Move, type PieceSymbol } from 'chess.js'
-import type { EngineEvaluation } from '../hooks/useStockfish'
+import type { EngineEvaluation } from './useStockfish'
 
 export type MoveQuality = 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder'
 
