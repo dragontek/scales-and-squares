@@ -9,8 +9,8 @@ import {
 export type CheckersDifficulty = 'easy' | 'medium' | 'hard'
 
 const DEPTH_BY_DIFFICULTY: Record<CheckersDifficulty, number> = {
-  easy: 2,
-  medium: 4,
+  easy: 1,
+  medium: 3,
   hard: 6,
 }
 
@@ -118,6 +118,10 @@ export function chooseCheckersMove(
   if (moves.length === 0) return null
   if (moves.length === 1) return moves[0]
 
+  if (difficulty === 'easy' && Math.random() < 0.45) {
+    return moves[Math.floor(Math.random() * moves.length)]
+  }
+
   const depth = DEPTH_BY_DIFFICULTY[difficulty]
   const nextTurn: CheckersColor = ai === 'R' ? 'B' : 'R'
 
@@ -130,7 +134,12 @@ export function chooseCheckersMove(
       nextTurn,
       ai,
     )
-    const jitter = difficulty === 'easy' ? (Math.random() - 0.5) * 40 : 0
+    const jitter =
+      difficulty === 'easy'
+        ? (Math.random() - 0.5) * 90
+        : difficulty === 'medium'
+          ? (Math.random() - 0.5) * 20
+          : 0
     return { move, score: raw + jitter }
   })
 

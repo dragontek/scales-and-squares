@@ -13,7 +13,7 @@ export type ReversiDifficulty = 'easy' | 'medium' | 'hard'
 
 const DEPTH_BY_DIFFICULTY: Record<ReversiDifficulty, number> = {
   easy: 1,
-  medium: 3,
+  medium: 2,
   hard: 5,
 }
 
@@ -157,6 +157,10 @@ export function chooseReversiMove(
   if (moves.length === 0) return null
   if (moves.length === 1) return moves[0]
 
+  if (difficulty === 'easy' && Math.random() < 0.45) {
+    return moves[Math.floor(Math.random() * moves.length)]
+  }
+
   const depth = DEPTH_BY_DIFFICULTY[difficulty]
   const opp = opponentOf(aiPlayer)
 
@@ -170,7 +174,12 @@ export function chooseReversiMove(
       opp,
       aiPlayer,
     )
-    const jitter = difficulty === 'easy' ? (Math.random() - 0.5) * 45 : 0
+    const jitter =
+      difficulty === 'easy'
+        ? (Math.random() - 0.5) * 120
+        : difficulty === 'medium'
+          ? (Math.random() - 0.5) * 25
+          : 0
     return { move, score: rawScore + jitter }
   })
 

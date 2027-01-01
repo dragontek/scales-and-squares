@@ -42,12 +42,19 @@ import {
 import './App.css'
 
 const DIFFICULTIES: DifficultyPreset[] = [
-  { id: 'beginner', label: 'Beginner', skillLevel: 1, depth: 3 },
-  { id: 'casual', label: 'Casual', skillLevel: 5, depth: 6 },
-  { id: 'intermediate', label: 'Intermediate', skillLevel: 10, depth: 10 },
-  { id: 'advanced', label: 'Advanced', skillLevel: 15, depth: 12 },
-  { id: 'master', label: 'Master', skillLevel: 20, depth: 14 },
+  { id: 'beginner', label: 'Beginner', skillLevel: 0, depth: 1, blunderRate: 0.55 },
+  { id: 'casual', label: 'Casual', skillLevel: 0, depth: 2, blunderRate: 0.28 },
+  { id: 'intermediate', label: 'Intermediate', skillLevel: 3, depth: 4, blunderRate: 0.1 },
+  { id: 'advanced', label: 'Advanced', skillLevel: 10, depth: 9, blunderRate: 0 },
+  { id: 'master', label: 'Master', skillLevel: 20, depth: 14, blunderRate: 0 },
 ]
+
+function pickHumanSlipMove(game: Chess): string | null {
+  const legal = game.moves({ verbose: true })
+  if (legal.length === 0) return null
+  const chosen = legal[Math.floor(Math.random() * legal.length)]
+  return `${chosen.from}${chosen.to}${chosen.promotion ?? ''}`
+}
 
 const QUALITY_LABELS: Record<MoveQuality, string> = {
   best: 'Best',
@@ -650,19 +657,27 @@ function App() {
       }
       if (game.turn() !== 'b') return
 
-      const reply = await askForMove(
-        postFen,
-        difficulty.skillLevel,
-        difficulty.depth,
-      )
+      const blunderRate = difficulty.blunderRate ?? 0
+      let chosenUci: string | null = null
+      if (blunderRate > 0 && Math.random() < blunderRate) {
+        await new Promise((resolve) => window.setTimeout(resolve, 340))
+        if (session !== gameSessionRef.current) return
+        chosenUci = pickHumanSlipMove(game)
+      } else {
+        const reply = await askForMove(
+          postFen,
+          difficulty.skillLevel,
+          difficulty.depth,
+        )
+        chosenUci = reply?.bestMove ?? null
+      }
 
-      if (!reply?.bestMove || session !== gameSessionRef.current) return
+      if (!chosenUci || session !== gameSessionRef.current) return
       if (game.turn() !== 'b' || game.isGameOver()) return
 
-      const from = reply.bestMove.slice(0, 2)
-      const to = reply.bestMove.slice(2, 4)
-      const promotion =
-        reply.bestMove.length > 4 ? reply.bestMove[4] : undefined
+      const from = chosenUci.slice(0, 2)
+      const to = chosenUci.slice(2, 4)
+      const promotion = chosenUci.length > 4 ? chosenUci[4] : undefined
 
       try {
         const blackMove = game.move({ from, to, promotion })
@@ -698,6 +713,7 @@ function App() {
       askForMove,
       autoSpeak,
       commentOnMove,
+      difficulty.blunderRate,
       difficulty.depth,
       difficulty.id,
       difficulty.skillLevel,

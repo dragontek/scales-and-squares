@@ -16,6 +16,8 @@ export interface DifficultyPreset {
   label: string
   skillLevel: number
   depth: number
+  /** Probability (0–1) of playing a softer/human-like slip instead of Stockfish's top choice */
+  blunderRate?: number
 }
 
 interface SettingsDrawerProps {

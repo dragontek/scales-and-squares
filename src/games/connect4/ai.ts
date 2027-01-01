@@ -13,8 +13,8 @@ import {
 export type Connect4Difficulty = 'easy' | 'medium' | 'hard'
 
 const DEPTH_BY_DIFFICULTY: Record<Connect4Difficulty, number> = {
-  easy: 2,
-  medium: 4,
+  easy: 1,
+  medium: 3,
   hard: 6,
 }
 
@@ -166,6 +166,10 @@ export function chooseConnect4Column(
   if (cols.length === 0) return null
   if (cols.length === 1) return cols[0]
 
+  if (difficulty === 'easy' && Math.random() < 0.45) {
+    return cols[Math.floor(Math.random() * cols.length)]
+  }
+
   const depth = DEPTH_BY_DIFFICULTY[difficulty]
 
   const scored = cols.map((col) => {
@@ -173,7 +177,12 @@ export function chooseConnect4Column(
     const next = cloneC4Board(board)
     next[row][col] = ai
     const raw = minimax(next, depth - 1, -Infinity, Infinity, false, ai)
-    const jitter = difficulty === 'easy' ? (Math.random() - 0.5) * 28 : 0
+    const jitter =
+      difficulty === 'easy'
+        ? (Math.random() - 0.5) * 60
+        : difficulty === 'medium'
+          ? (Math.random() - 0.5) * 12
+          : 0
     return { col, score: raw + jitter }
   })
 
