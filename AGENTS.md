@@ -60,7 +60,8 @@ This document captures the architecture, product rules, and coding standards for
 - **Before Committing:**
   - Frontend changes: run `npm run build` and `npm run lint` (must exit with 0 errors).
   - Server/Go changes: run `npm run build:server` (or `cd server && go build .`) to verify both the embedded Vite bundle and Go binary compile cleanly.
-- **Git Workflow:**
-  - Use **atomic commits** with **Conventional Commit** messages (`feat(scope):`, `fix(scope):`, `refactor(scope):`, `chore(scope):`, `docs:`).
+- **Git Workflow & Releases:**
+  - **Branching model:** Never push directly to `main`. Day-to-day work happens on `develop` (repo owner may push directly; all other contributors branch off `develop` and open PRs into `develop`). Merging `develop` → `main` via Pull Request automatically triggers **Semantic Release** (`.github/workflows/release.yml`), creating the next `vX.Y.Z` tag and GitHub Release with multi-arch binaries and an SPDX SBOM attached.
+  - Use **atomic commits** with **Conventional Commit** messages (`feat(scope):`, `fix(scope):`, `refactor(scope):`, `chore(scope):`, `docs:`) — commit types drive semantic version bumps (`fix`/`perf`/`refactor` → patch, `feat` → minor, `!` / `BREAKING CHANGE:` → major).
 - **Security:**
   - Never commit `.env*` secrets, API keys, `server/pb_data/`, or compiled executables.

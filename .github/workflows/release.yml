@@ -1,0 +1,89 @@
+name: Semantic Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  semantic-release:
+    name: Compute SemVer & Create Release Tag
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.semver.outputs.should_release }}
+      next_tag: ${{ steps.semver.outputs.next_tag }}
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Determine next semantic version from Conventional Commits
+        id: semver
+        shell: bash
+        run: |
+          set -euo pipefail
+          last_tag=$(git tag --list 'v*' --sort=-v:refname | head -n 1 || true)
+          echo "Last tag: ${last_tag:-none}"
+
+          if [ -z "$last_tag" ]; then
+            next_tag="v1.0.0"
+            range="HEAD"
+          else
+            commits_since=$(git rev-list "${last_tag}..HEAD" --count)
+            if [ "$commits_since" -eq 0 ]; then
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            range="${last_tag}..HEAD"
+            log=$(git log "$range" --pretty=format:"%s%n%b")
+
+            version="${last_tag#v}"
+            IFS='.' read -r major minor patch <<< "$version"
+
+            if echo "$log" | grep -Eq '(^BREAKING CHANGE:|^[a-z]+(\([^)]+\))?!:)'; then
+              major=$((major + 1))
+              minor=0
+              patch=0
+            elif echo "$log" | grep -Eq '^feat(\([^)]+\))?:'; then
+              minor=$((minor + 1))
+              patch=0
+            elif echo "$log" | grep -Eq '^(fix|perf|refactor)(\([^)]+\))?:'; then
+              patch=$((patch + 1))
+            else
+              echo "No releasable commits (feat/fix/perf/refactor/breaking) since ${last_tag}."
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            next_tag="v${major}.${minor}.${patch}"
+          fi
+
+          echo "Next tag: ${next_tag}"
+          echo "next_tag=${next_tag}" >> "$GITHUB_OUTPUT"
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release & SemVer tag
+        if: steps.semver.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEXT_TAG: ${{ steps.semver.outputs.next_tag }}
+        run: |
+          gh release create "$NEXT_TAG" \
+            --target "${GITHUB_SHA}" \
+            --title "Scales & Squares ${NEXT_TAG}" \
+            --generate-notes
+
+  build-and-publish:
+    needs: semantic-release
+    if: needs.semantic-release.outputs.should_release == 'true'
+    uses: ./.github/workflows/build-server.yml
+    with:
+      release_tag: ${{ needs.semantic-release.outputs.next_tag }}
+    secrets: inherit
