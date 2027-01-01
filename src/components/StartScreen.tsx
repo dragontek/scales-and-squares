@@ -273,10 +273,8 @@ export function StartScreen({
             <p className="panel-meta">{activeGameMeta.subtitle}</p>
           </div>
           <div className="hub-card-header-right">
-            {selectedGame === 'chess' && (
-              <span className={`pill ${isEngineReady ? 'pill-ok' : 'pill-warn'}`}>
-                {isEngineReady ? 'Stockfish Ready' : 'Loading...'}
-              </span>
+            {selectedGame === 'chess' && !isEngineReady && (
+              <span className="pill pill-warn">Loading...</span>
             )}
             <button
               type="button"

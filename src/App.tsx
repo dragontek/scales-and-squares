@@ -1582,15 +1582,11 @@ function App() {
                         ? 'Practice'
                         : 'Offline'}
                   </span>
-                  <span
-                    className={`pill ${isEngineReady ? 'pill-ok' : 'pill-warn'}`}
-                  >
-                    {engineError
-                      ? 'Engine error'
-                      : isEngineReady
-                        ? 'Stockfish'
-                        : 'Loading...'}
-                  </span>
+                  {(engineError || !isEngineReady) && (
+                    <span className="pill pill-warn">
+                      {engineError ? 'Engine error' : 'Loading...'}
+                    </span>
+                  )}
                 </>
               )}
               <button

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   fetchLeaderboardByCategory,
   type LeaderboardCategory,
@@ -54,54 +54,27 @@ interface LeaderboardPanelProps {
 
 export function LeaderboardPanel({
   enabled,
-  selectedGame,
+  selectedGame = 'chess',
 }: LeaderboardPanelProps) {
-  const initialGroup =
+  const activeGroup =
     GAME_GROUPS.find((g) => g.id === selectedGame) ?? GAME_GROUPS[0]
-  const [gameGroup, setGameGroup] = useState<string>(initialGroup.id)
-  const [category, setCategory] = useState<LeaderboardCategory>(
-    initialGroup.categories[0].id,
-  )
+  const [selectedCategory, setSelectedCategory] =
+    useState<LeaderboardCategory>(activeGroup.categories[0].id)
   const [sortBy, setSortBy] = useState<'wins' | 'rating'>(
-    initialGroup.categories[0].id === 'pvp' ? 'rating' : 'wins',
+    activeGroup.categories[0].id === 'pvp' ? 'rating' : 'wins',
   )
   const [rows, setRows] = useState<LeaderboardStatRow[]>([])
-  const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!selectedGame || selectedGame === gameGroup) return
-    const found =
-      GAME_GROUPS.find((g) => g.id === selectedGame) ?? GAME_GROUPS[0]
-    const firstCat = found.categories[0].id
-    setGameGroup(found.id)
-    setCategory(firstCat)
-    setSortBy(firstCat === 'pvp' ? 'rating' : 'wins')
-  }, [gameGroup, selectedGame])
-
-  const load = useCallback(
-    async (cat: LeaderboardCategory, sort: 'wins' | 'rating') => {
-      if (!enabled) return
-      setLoading(true)
-      setError(null)
-      try {
-        const data = await fetchLeaderboardByCategory(cat, sort, 25)
-        setRows(data)
-      } catch (err) {
-        setError(
-          err instanceof Error ? err.message : 'Could not load leaderboard.',
-        )
-      } finally {
-        setLoading(false)
-      }
-    },
-    [enabled],
-  )
+  const category = activeGroup.categories.some((c) => c.id === selectedCategory)
+    ? selectedCategory
+    : activeGroup.categories[0].id
+  const effectiveSort: 'wins' | 'rating' = category === 'pvp' ? sortBy : 'wins'
 
   useEffect(() => {
     if (!enabled) return
     let cancelled = false
-    void fetchLeaderboardByCategory(category, sortBy, 25)
+    void fetchLeaderboardByCategory(category, effectiveSort, 25)
       .then((data) => {
         if (!cancelled) {
           setRows(data)
@@ -118,43 +91,19 @@ export function LeaderboardPanel({
     return () => {
       cancelled = true
     }
-  }, [category, enabled, sortBy])
+  }, [category, effectiveSort, enabled])
 
   const handleSelectCategory = (next: LeaderboardCategory) => {
-    setCategory(next)
+    setSelectedCategory(next)
     setSortBy(next === 'pvp' ? 'rating' : 'wins')
-  }
-
-  const activeGroup =
-    GAME_GROUPS.find((g) => g.id === gameGroup) ?? GAME_GROUPS[0]
-
-  const handleSelectGameGroup = (nextGroupId: string) => {
-    setGameGroup(nextGroupId)
-    const found =
-      GAME_GROUPS.find((g) => g.id === nextGroupId) ?? GAME_GROUPS[0]
-    const firstCat = found.categories[0].id
-    setCategory(firstCat)
-    setSortBy(firstCat === 'pvp' ? 'rating' : 'wins')
   }
 
   return (
     <div className="leaderboard-box">
       <div className="leaderboard-header">
-        <strong>Leaderboards</strong>
-        <div className="leaderboard-tools">
-          <select
-            className="leaderboard-sort"
-            value={gameGroup}
-            onChange={(e) => handleSelectGameGroup(e.target.value)}
-            aria-label="Leaderboard game"
-          >
-            {GAME_GROUPS.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.label}
-              </option>
-            ))}
-          </select>
-          {category === 'pvp' && (
+        <strong>{activeGroup.label} Standings</strong>
+        {category === 'pvp' && (
+          <div className="leaderboard-tools">
             <select
               className="leaderboard-sort"
               value={sortBy}
@@ -164,16 +113,8 @@ export function LeaderboardPanel({
               <option value="rating">By Elo</option>
               <option value="wins">By W/L</option>
             </select>
-          )}
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => void load(category, sortBy)}
-            disabled={loading || !enabled}
-          >
-            {loading ? 'Loading...' : 'Refresh'}
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
       <div
@@ -201,10 +142,10 @@ export function LeaderboardPanel({
         </div>
       )}
 
-      {rows.length === 0 && !loading ? (
+      {rows.length === 0 ? (
         <p className="find-game-note">
-          No games recorded for <strong>{category}</strong> yet. Sign in and
-          finish a match in Online Mode to claim #1!
+          No games recorded for this category yet. Finish a Ranked match to
+          claim #1!
         </p>
       ) : (
         <div className="table-wrapper leaderboard-table-wrap">
