@@ -505,6 +505,7 @@ function App() {
     isConfigured: isAppwriteConfigured,
     signInWithEmail,
     signUpWithEmail,
+    signInWithOAuth,
     ensureSignedIn,
     signOut,
   } = useAppwriteAuth(networkOnline)
@@ -1419,6 +1420,7 @@ function App() {
             const res = await signUpWithEmail(email, password, name)
             return Boolean(res)
           }}
+          onSignInOAuth={signInWithOAuth}
           onSignOut={async () => {
             leaveOnlineGame()
             await signOut()

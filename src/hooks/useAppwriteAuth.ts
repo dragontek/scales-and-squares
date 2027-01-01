@@ -4,6 +4,7 @@ import {
   callChessApi,
   ID,
   isAppwriteConfigured,
+  OAuthProvider,
   type ProfileRow,
 } from '../lib/appwrite'
 
@@ -211,6 +212,30 @@ export function useAppwriteAuth(networkOnline: boolean) {
     [syncProfile],
   )
 
+  const signInWithOAuth = useCallback((provider: 'google' | 'apple') => {
+    if (!isAppwriteConfigured || typeof window === 'undefined') return
+    setAuthError(null)
+    try {
+      const successUrl = new URL(window.location.href)
+      successUrl.searchParams.delete('authError')
+      const failureUrl = new URL(window.location.href)
+      failureUrl.searchParams.set('authError', provider)
+
+      account.createOAuth2Session({
+        provider:
+          provider === 'google' ? OAuthProvider.Google : OAuthProvider.Apple,
+        success: successUrl.toString(),
+        failure: failureUrl.toString(),
+      })
+    } catch (err) {
+      setAuthError(
+        err instanceof Error
+          ? err.message
+          : `Could not start ${provider} sign-in.`,
+      )
+    }
+  }, [])
+
   const signOut = useCallback(async () => {
     setIsAuthenticating(true)
     setAuthError(null)
@@ -238,6 +263,7 @@ export function useAppwriteAuth(networkOnline: boolean) {
     isConfigured: isAppwriteConfigured,
     signInWithEmail,
     signUpWithEmail,
+    signInWithOAuth,
     ensureSignedIn,
     signOut,
   }

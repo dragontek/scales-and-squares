@@ -5,6 +5,7 @@ import {
   ExecutionMethod,
   Functions,
   ID,
+  OAuthProvider,
   Query,
   Realtime,
   TablesDB,
@@ -60,7 +61,7 @@ export const account = new Account(appwriteClient)
 export const tablesDB = new TablesDB(appwriteClient)
 export const functions = new Functions(appwriteClient)
 export const realtime = new Realtime(appwriteClient)
-export { Channel, ID }
+export { Channel, ID, OAuthProvider }
 
 export interface ProfileRow extends Models.Row {
   displayName: string
