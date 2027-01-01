@@ -1,0 +1,17 @@
+services:
+  scales-and-squares:
+    build: .
+    container_name: scales-and-squares
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    volumes:
+      - pb_data:/pb/pb_data
+    environment:
+      # Optional: enable Online AI Coach proxy
+      - COACH_API_URL=${COACH_API_URL:-}
+      - COACH_API_KEY=${COACH_API_KEY:-}
+      - COACH_MODEL=${COACH_MODEL:-gpt-4o-mini}
+
+volumes:
+  pb_data:

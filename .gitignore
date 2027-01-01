@@ -22,3 +22,10 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# PocketBase Go server build outputs & local DB
+server/pb_data/
+server/scales-and-squares
+server/scales-and-squares.exe
+server/web/dist/*
+!server/web/dist/index.html
