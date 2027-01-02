@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Settings, Share2 } from 'lucide-react'
+import { ArrowLeft, Disc, Settings, Share2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -318,10 +318,21 @@ export function CheckersBoard({
     <div className="app-shell">
       <header className="app-header">
         <div className="brand">
-          <Button variant="ghost" size="sm" onClick={onBackToHub}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={onBackToHub}
+            aria-label="Back to Tavern Hub"
+            title="Back to Hub"
+          >
             <ArrowLeft className="h-4 w-4" />
-            Hub
           </Button>
+          <div
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-primary/30 bg-primary/10 text-primary"
+            aria-hidden="true"
+          >
+            <Disc className="h-5 w-5" />
+          </div>
           <div>
             <h1>Checkers</h1>
             <p className="subtitle">

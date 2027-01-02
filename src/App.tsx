@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
+  Crown,
   QrCode,
   Settings,
   Share2,
@@ -354,18 +355,22 @@ function App() {
   const restoredOnlineRef = useRef(false)
 
   const [initialRoomCode] = useState(getInitialRoomCode)
-  const initialScreen: 'start' | HubGameId = savedOnlineRef
-    ? 'chess'
-    : (savedAppState?.screen ?? 'start')
+  const shouldRestoreOnlineRoom = Boolean(
+    savedOnlineRef &&
+      savedAppState?.screen &&
+      savedAppState.screen !== 'start' &&
+      savedAppState.gameMode === 'pvp',
+  )
+  const initialScreen: 'start' | HubGameId = savedAppState?.screen ?? 'start'
   const [showSplash, setShowSplash] = useState(
     () => initialScreen === 'start' && !initialRoomCode,
   )
   const [selectedGame, setSelectedGame] = useState<HubGameId>(
-    () => savedOnlineRef ? 'chess' : (savedAppState?.selectedGame ?? 'chess'),
+    () => savedAppState?.selectedGame ?? 'chess',
   )
   const [screen, setScreen] = useState<'start' | HubGameId>(initialScreen)
   const [gameMode, setGameMode] = useState<'ai' | 'pvp'>(() =>
-    savedOnlineRef ? 'pvp' : (savedAppState?.gameMode ?? 'ai'),
+    shouldRestoreOnlineRoom ? 'pvp' : (savedAppState?.gameMode ?? 'ai'),
   )
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
@@ -568,10 +573,11 @@ function App() {
     leaveOnlineGame,
   } = useMultiplayerGame(userId, handleMatchFound)
 
-  // Automatically restore an active online room after page refresh / PWA reload
+  // Restore an active online room only if the user refreshed while inside that game
   useEffect(() => {
     if (
       restoredOnlineRef.current ||
+      !shouldRestoreOnlineRoom ||
       !savedOnlineRef ||
       !effectiveOnline ||
       !isBackendConfigured
@@ -609,6 +615,7 @@ function App() {
     isBackendConfigured,
     restoreGame,
     savedOnlineRef,
+    shouldRestoreOnlineRoom,
     userId,
   ])
 
@@ -1651,13 +1658,19 @@ function App() {
             <div className="brand">
               <Button
                 variant="ghost"
-                size="sm"
+                size="icon-sm"
                 onClick={() => setScreen('start')}
-                aria-label="Back to Scales & Squares hub"
+                aria-label="Back to Tavern Hub"
+                title="Back to Hub"
               >
                 <ArrowLeft className="h-4 w-4" />
-                Hub
               </Button>
+              <div
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-primary/30 bg-primary/10 text-primary"
+                aria-hidden="true"
+              >
+                <Crown className="h-5 w-5" />
+              </div>
               <div>
                 <h1>Chess</h1>
                 <p className="subtitle">
