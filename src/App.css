@@ -2331,9 +2331,215 @@
 .auth-modal-card {
   max-inline-size: 400px;
   inline-size: calc(100% - 2rem);
+}
+
+/* Native <dialog> modal styling (Modern Web Guidance) */
+dialog.tavern-dialog {
+  padding: 1.2rem;
+  margin: auto;
+  border: 1px solid rgba(200, 155, 60, 0.42);
+  border-radius: 16px;
+  background: linear-gradient(180deg, #271c14 0%, #19120d 100%);
+  color: var(--text-primary);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  max-block-size: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+dialog.tavern-dialog[open] {
   display: flex;
   flex-direction: column;
-  gap: 0.8rem;
+  gap: 0.85rem;
+}
+
+dialog.tavern-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.tavern-dialog::backdrop {
+  background: rgba(10, 7, 5, 0.72);
+  backdrop-filter: blur(6px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.dialog-title {
+  margin: 0;
+  font-size: 1.15rem;
+  line-height: 1.25;
+  color: #f6e7c8;
+}
+
+.hub-account-btn {
+  cursor: pointer;
+  color: #f6e7c8;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.hub-account-btn:hover {
+  border-color: rgba(200, 155, 60, 0.7);
+  background: rgba(200, 155, 60, 0.14);
+}
+
+.hub-account-caret {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+/* Profile Modal */
+.profile-modal-card {
+  max-inline-size: 420px;
+  inline-size: calc(100% - 2rem);
+}
+
+.profile-header-identity {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+.profile-avatar {
+  inline-size: 42px;
+  block-size: 42px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #19120d;
+  background: linear-gradient(135deg, #e7c16c 0%, #c89b3c 100%);
+  box-shadow: 0 2px 10px rgba(200, 155, 60, 0.3);
+}
+
+.profile-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.45rem;
+  padding: 0.65rem 0.5rem;
+  border-radius: 12px;
+  background: rgba(12, 9, 6, 0.45);
+  border: 1px solid rgba(200, 155, 60, 0.18);
+}
+
+.profile-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+}
+
+.profile-stat-value {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #f6e7c8;
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-stat-label {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.profile-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid rgba(200, 155, 60, 0.16);
+}
+
+.profile-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.profile-section-title {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #e7c16c;
+}
+
+.profile-name-form {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.profile-name-form .room-code-input {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.profile-feedback {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.profile-feedback-success {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #86efac;
+}
+
+.profile-provider-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.profile-provider-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 10px;
+  background: rgba(12, 9, 6, 0.4);
+  border: 1px solid rgba(200, 155, 60, 0.18);
+}
+
+.profile-provider-info {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-inline-size: 0;
+}
+
+.profile-provider-name {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #f6e7c8;
+}
+
+.profile-linked-pill {
+  font-size: 0.68rem;
+  padding: 0.12rem 0.45rem;
+}
+
+.profile-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 0.65rem;
+  border-top: 1px solid rgba(200, 155, 60, 0.16);
+}
+
+.profile-signout-btn {
+  color: #fca5a5;
+}
+
+.profile-signout-btn:hover:not(:disabled) {
+  color: #fecaca;
+  border-color: rgba(248, 113, 113, 0.45);
 }
 
 /* Mobile Button No-Wrap & Auth Modal Polish */

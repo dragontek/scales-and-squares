@@ -33,6 +33,7 @@ import {
 } from './components/StartScreen'
 import { ShareRoomModal } from './components/ShareRoomModal'
 import { HowToPlayModal } from './components/HowToPlayModal'
+import { ProfileModal } from './components/ProfileModal'
 import { ReversiBoard } from './games/reversi/Board'
 import { Connect4Board } from './games/connect4/Board'
 import { CheckersBoard } from './games/checkers/Board'
@@ -353,6 +354,7 @@ function App() {
     savedOnlineRef ? 'pvp' : (savedAppState?.gameMode ?? 'ai'),
   )
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [tutorialOpen, setTutorialOpen] = useState(false)
   const [tutorialGame, setTutorialGame] = useState<HubGameId>('chess')
@@ -500,12 +502,21 @@ function App() {
     isSignedIn,
     displayName,
     setDisplayName,
+    profile,
     isAuthenticating,
     authError,
+    clearAuthError,
     isConfigured: isBackendConfigured,
+    linkedAccounts,
+    availableProviders,
+    isLoadingSocial,
+    refreshSocialAccounts,
     signInWithEmail,
     signUpWithEmail,
     signInWithOAuth,
+    updateDisplayName,
+    linkOAuthProvider,
+    unlinkOAuthProvider,
     ensureSignedIn,
     signOut,
   } = useAuth(networkOnline)
@@ -1334,6 +1345,27 @@ function App() {
         />
       )}
 
+      <ProfileModal
+        open={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        displayName={displayName}
+        userEmail={userEmail}
+        profile={profile}
+        isBusy={isAuthenticating}
+        isLoadingSocial={isLoadingSocial}
+        linkedAccounts={linkedAccounts}
+        availableProviders={availableProviders}
+        onRefreshSocial={refreshSocialAccounts}
+        onUpdateDisplayName={updateDisplayName}
+        onLinkProvider={linkOAuthProvider}
+        onUnlinkProvider={unlinkOAuthProvider}
+        onSignOut={async () => {
+          setProfileOpen(false)
+          leaveOnlineGame()
+          await signOut()
+        }}
+      />
+
       <SettingsDrawer
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
@@ -1435,13 +1467,12 @@ function App() {
             const res = await signUpWithEmail(email, password, name)
             return Boolean(res)
           }}
-          onSignInOAuth={(provider) => {
-            void signInWithOAuth(provider)
+          onSignInOAuth={async (provider) => {
+            const res = await signInWithOAuth(provider)
+            return Boolean(res)
           }}
-          onSignOut={async () => {
-            leaveOnlineGame()
-            await signOut()
-          }}
+          onClearAuthError={clearAuthError}
+          onOpenProfile={() => setProfileOpen(true)}
           onStartNewChess={handleStartNewAiGame}
           onResumeChess={() => setScreen('chess')}
           onLaunchTabletopGame={handleLaunchTabletopGame}

@@ -953,4 +953,49 @@ func registerGameRoutes(se *core.ServeEvent) {
 		}
 		return e.JSON(http.StatusOK, map[string]any{"comment": text})
 	})
+
+	// 10. sync-profile-name — propagate updated display name to leaderboard_stats rows
+	grp.POST("/sync-profile-name", func(e *core.RequestEvent) error {
+		var body struct {
+			DisplayName string `json:"displayName"`
+		}
+		if err := e.BindBody(&body); err != nil {
+			return e.BadRequestError("invalid request body", err)
+		}
+		name := sanitizeName(body.DisplayName, "")
+		if name == "" {
+			return e.BadRequestError("Display name cannot be empty.", nil)
+		}
+
+		// Sync user record name if needed
+		if e.Auth.GetString("name") != name {
+			e.Auth.Set("name", name)
+			if err := app.Save(e.Auth); err != nil {
+				return e.InternalServerError("failed to update profile name", err)
+			}
+		}
+
+		// Update all leaderboard_stats rows for this user
+		stats, err := app.FindRecordsByFilter(
+			"leaderboard_stats",
+			"userId = {:uid}",
+			"",
+			100,
+			0,
+			dbx.Params{"uid": e.Auth.Id},
+		)
+		if err == nil {
+			for _, rec := range stats {
+				if rec.GetString("displayName") != name {
+					rec.Set("displayName", name)
+					_ = app.Save(rec)
+				}
+			}
+		}
+
+		return e.JSON(http.StatusOK, map[string]any{
+			"displayName": name,
+			"updatedRows": len(stats),
+		})
+	})
 }
