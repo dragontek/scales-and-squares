@@ -1,4 +1,29 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useState, type ComponentType } from 'react'
+import {
+  ChevronDown,
+  CircleDot,
+  Cpu,
+  Crown,
+  Disc,
+  GraduationCap,
+  Grid3X3,
+  HelpCircle,
+  Lock,
+  LogIn,
+  Play,
+  Plus,
+  Settings,
+  Swords,
+  Trash2,
+  Trophy,
+  Users,
+  WifiOff,
+  X,
+} from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { TavernDialog } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { LeaderboardPanel } from './LeaderboardPanel'
 import { InstallBanner } from './InstallBanner'
 import type { RecentRoomEntry } from '../hooks/useMultiplayerGame'
@@ -72,29 +97,36 @@ interface StartScreenProps {
   onDismissInstall: () => void
 }
 
-const GAMES: { id: HubGameId; name: string; icon: string; subtitle: string }[] = [
+interface GameMeta {
+  id: HubGameId
+  name: string
+  Icon: ComponentType<{ className?: string }>
+  subtitle: string
+}
+
+const GAMES: GameMeta[] = [
   {
     id: 'chess',
     name: 'Chess',
-    icon: '♞',
+    Icon: Crown,
     subtitle: 'Stockfish · AI Coach · Online PvP',
   },
   {
     id: 'reversi',
     name: 'Reversi',
-    icon: '◉',
+    Icon: CircleDot,
     subtitle: 'Othello · Corner-weight AI · 2P',
   },
   {
     id: 'connect4',
     name: 'Connect 4',
-    icon: '⬣',
+    Icon: Grid3X3,
     subtitle: '7×6 Drop Rack · Minimax AI · 2P',
   },
   {
     id: 'checkers',
     name: 'Checkers',
-    icon: '♛',
+    Icon: Disc,
     subtitle: 'American Draughts · Jumps & Kings',
   },
 ]
@@ -157,7 +189,6 @@ export function StartScreen({
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [roomCode, setRoomCode] = useState(initialRoomCode)
-  const authDialogRef = useRef<HTMLDialogElement>(null)
   const authTitleId = useId()
 
   const canGoOnline = networkOnline && isBackendConfigured
@@ -166,6 +197,7 @@ export function StartScreen({
 
   const activeGameMeta =
     GAMES.find((g) => g.id === selectedGame) ?? GAMES[0]
+  const ActiveGameIcon = activeGameMeta.Icon
   const hasSavedCurrentTabletop =
     selectedGame !== 'chess' && hasSavedTabletopGame[selectedGame]
 
@@ -177,64 +209,10 @@ export function StartScreen({
     }
   }, [isSignedIn, authModalOpen])
 
-  // Sync authModalOpen with native <dialog>.showModal() / close()
-  useEffect(() => {
-    const dialog = authDialogRef.current
-    if (!dialog) return
-    if (authModalOpen) {
-      onClearAuthError()
-      if (!dialog.open) {
-        dialog.showModal()
-      }
-    } else if (dialog.open) {
-      dialog.close()
-    }
-  }, [authModalOpen, onClearAuthError])
-
-  // Sync native Esc / closedby="any" dismissal back to React state + Safari fallback
-  useEffect(() => {
-    const dialog = authDialogRef.current
-    if (!dialog) return
-
-    const handleClose = () => {
-      dialog.returnValue = ''
-      setAuthModalOpen(false)
-    }
-    dialog.addEventListener('close', handleClose)
-
-    if (!('closedBy' in HTMLDialogElement.prototype)) {
-      const isOutside = (e: PointerEvent) => {
-        const rect = dialog.getBoundingClientRect()
-        return (
-          e.clientX < rect.left ||
-          e.clientX > rect.right ||
-          e.clientY < rect.top ||
-          e.clientY > rect.bottom
-        )
-      }
-      let pressedOutside = false
-      const onPointerDown = (e: PointerEvent) => {
-        pressedOutside = isOutside(e)
-      }
-      const onPointerUp = (e: PointerEvent) => {
-        if (pressedOutside && isOutside(e) && dialog.open) {
-          dialog.close()
-        }
-        pressedOutside = false
-      }
-      dialog.addEventListener('pointerdown', onPointerDown)
-      dialog.addEventListener('pointerup', onPointerUp)
-      return () => {
-        dialog.removeEventListener('close', handleClose)
-        dialog.removeEventListener('pointerdown', onPointerDown)
-        dialog.removeEventListener('pointerup', onPointerUp)
-      }
-    }
-
-    return () => {
-      dialog.removeEventListener('close', handleClose)
-    }
-  }, [])
+  const openAuthModal = () => {
+    onClearAuthError()
+    setAuthModalOpen(true)
+  }
 
   const handleOAuthSignIn = async (provider: 'google' | 'apple') => {
     const ok = await onSignInOAuth(provider)
@@ -284,34 +262,47 @@ export function StartScreen({
               aria-label="Open tavern profile"
               title={userEmail ? `Profile (${userEmail})` : 'Open profile'}
             >
-              <span className="hub-status-dot hub-status-online" aria-hidden="true" />
+              <span
+                className="hub-status-dot hub-status-online"
+                aria-hidden="true"
+              />
               <span className="hub-account-name">
                 {displayName || 'Player'}
               </span>
-              <span className="hub-account-caret" aria-hidden="true">
-                ▾
-              </span>
+              <ChevronDown
+                className="h-3.5 w-3.5 text-muted-foreground"
+                aria-hidden="true"
+              />
             </button>
           ) : (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm hub-signin-btn"
+            <Button
+              variant="secondary"
+              size="sm"
               disabled={!canGoOnline}
-              onClick={() => setAuthModalOpen(true)}
+              onClick={openAuthModal}
             >
-              <span className="hub-status-dot hub-status-offline" aria-hidden="true" />
-              {canGoOnline ? 'Sign In' : 'Offline'}
-            </button>
+              {canGoOnline ? (
+                <>
+                  <LogIn className="h-3.5 w-3.5 text-primary" />
+                  Sign In
+                </>
+              ) : (
+                <>
+                  <WifiOff className="h-3.5 w-3.5 text-muted-foreground" />
+                  Offline
+                </>
+              )}
+            </Button>
           )}
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
+          <Button
+            variant="ghost"
+            size="icon-sm"
             onClick={onOpenSettings}
             aria-label="Open Settings"
             title="Settings"
           >
-            ⚙
-          </button>
+            <Settings className="h-4 w-4" />
+          </Button>
         </div>
       </header>
 
@@ -325,44 +316,56 @@ export function StartScreen({
 
       {/* Compact 4-Game Tab Bar */}
       <section className="hub-game-tabs" role="tablist" aria-label="Choose a game">
-        {GAMES.map((game) => (
-          <button
-            key={game.id}
-            type="button"
-            role="tab"
-            aria-selected={selectedGame === game.id}
-            className={`hub-game-tab ${selectedGame === game.id ? 'hub-game-tab-active' : ''}`}
-            onClick={() => onSelectGame(game.id)}
-          >
-            <span className="hub-game-tab-icon" aria-hidden="true">
-              {game.icon}
-            </span>
-            <span className="hub-game-tab-name">{game.name}</span>
-          </button>
-        ))}
+        {GAMES.map((game) => {
+          const GameIcon = game.Icon
+          const isSelected = selectedGame === game.id
+          return (
+            <button
+              key={game.id}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              className={`hub-game-tab ${isSelected ? 'hub-game-tab-active' : ''}`}
+              onClick={() => onSelectGame(game.id)}
+            >
+              <GameIcon
+                className={`h-5 w-5 ${isSelected ? 'text-primary' : 'text-muted-foreground'}`}
+                aria-hidden="true"
+              />
+              <span className="hub-game-tab-name">{game.name}</span>
+            </button>
+          )
+        })}
       </section>
 
       {/* Single Focused Action Card for the Selected Game */}
-      <section className="hub-focus-card" aria-label={`${activeGameMeta.name} lobby`}>
+      <section
+        className="hub-focus-card"
+        aria-label={`${activeGameMeta.name} lobby`}
+      >
         <div className="hub-card-header">
           <div>
-            <h2>
-              <span aria-hidden="true">{activeGameMeta.icon}</span>{' '}
+            <h2 className="flex items-center gap-2">
+              <ActiveGameIcon
+                className="h-5 w-5 text-primary shrink-0"
+                aria-hidden="true"
+              />
               {activeGameMeta.name}
             </h2>
             <p className="panel-meta">{activeGameMeta.subtitle}</p>
           </div>
           <div className="hub-card-header-right">
             {selectedGame === 'chess' && !isEngineReady && (
-              <span className="pill pill-warn">Loading...</span>
+              <Badge variant="warning">Loading...</Badge>
             )}
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => onOpenTutorial(selectedGame)}
             >
-              ? Rules
-            </button>
+              <HelpCircle className="h-3.5 w-3.5" />
+              Rules
+            </Button>
           </div>
         </div>
 
@@ -384,7 +387,9 @@ export function StartScreen({
             onClick={() => setHubTab('pvp')}
           >
             Online PvP
-            {!isOnlineActive && <span className="hub-lock-icon" aria-hidden="true">🔒</span>}
+            {!isOnlineActive && (
+              <Lock className="h-3 w-3 opacity-70" aria-hidden="true" />
+            )}
           </button>
           <button
             type="button"
@@ -394,7 +399,9 @@ export function StartScreen({
             onClick={() => setHubTab('leaderboard')}
           >
             Leaderboard
-            {!isOnlineActive && <span className="hub-lock-icon" aria-hidden="true">🔒</span>}
+            {!isOnlineActive && (
+              <Lock className="h-3 w-3 opacity-70" aria-hidden="true" />
+            )}
           </button>
         </div>
 
@@ -410,6 +417,7 @@ export function StartScreen({
                     className={`hub-seg-btn ${tabletopPlayMode === 'ai' ? 'hub-seg-active' : ''}`}
                     onClick={() => onTabletopPlayModeChange('ai')}
                   >
+                    <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
                     vs. House AI
                   </button>
                   <button
@@ -417,6 +425,7 @@ export function StartScreen({
                     className={`hub-seg-btn ${tabletopPlayMode === 'local' ? 'hub-seg-active' : ''}`}
                     onClick={() => onTabletopPlayModeChange('local')}
                   >
+                    <Users className="h-3.5 w-3.5" aria-hidden="true" />
                     Pass &amp; Play (2P)
                   </button>
                 </div>
@@ -435,14 +444,19 @@ export function StartScreen({
                         className={`hub-seg-btn ${soloMatchKind === 'ranked' ? 'hub-seg-active' : ''}`}
                         onClick={() => onSoloMatchKindChange('ranked')}
                       >
-                        🏆 Ranked
+                        <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+                        Ranked
                       </button>
                       <button
                         type="button"
                         className={`hub-seg-btn ${soloMatchKind === 'practice' ? 'hub-seg-active' : ''}`}
                         onClick={() => onSoloMatchKindChange('practice')}
                       >
-                        🎓 Practice
+                        <GraduationCap
+                          className="h-3.5 w-3.5"
+                          aria-hidden="true"
+                        />
+                        Practice
                       </button>
                     </div>
                     <p className="hub-control-hint">
@@ -454,23 +468,25 @@ export function StartScreen({
                 ) : (
                   <div className="hub-offline-note">
                     <span>
-                      <strong>Offline Practice</strong> — Undo &amp; Coach enabled.
+                      <strong>Offline Practice</strong> — Undo &amp; Coach
+                      enabled.
                     </span>
                     {canGoOnline && (
-                      <button
-                        type="button"
-                        className="btn-link"
-                        onClick={() => setAuthModalOpen(true)}
+                      <Button
+                        variant="link"
+                        size="xs"
+                        className="h-auto p-0"
+                        onClick={openAuthModal}
                       >
                         Sign in for Ranked
-                      </button>
+                      </Button>
                     )}
                   </div>
                 )}
               </div>
             )}
 
-            {/* Difficulty Picker (chosen BEFORE starting!) */}
+            {/* Difficulty Picker */}
             {(selectedGame === 'chess' || tabletopPlayMode === 'ai') && (
               <div className="hub-control-group">
                 <span className="hub-control-label">Difficulty</span>
@@ -509,43 +525,42 @@ export function StartScreen({
               {selectedGame === 'chess' ? (
                 <>
                   {hasActiveChessGame && (
-                    <button
-                      type="button"
-                      className="btn btn-primary hub-launch-btn"
-                      onClick={onResumeChess}
-                    >
-                      ▶ Resume Chess
-                    </button>
+                    <Button className="flex-1" onClick={onResumeChess}>
+                      <Play className="h-4 w-4" />
+                      Resume Chess
+                    </Button>
                   )}
-                  <button
-                    type="button"
-                    className={`btn ${hasActiveChessGame ? 'btn-secondary' : 'btn-primary'} hub-launch-btn`}
+                  <Button
+                    variant={hasActiveChessGame ? 'secondary' : 'default'}
+                    className="flex-1"
                     onClick={onStartNewChess}
                   >
                     New Chess Game
-                  </button>
+                  </Button>
                 </>
               ) : (
                 <>
                   {hasSavedCurrentTabletop && (
-                    <button
-                      type="button"
-                      className="btn btn-primary hub-launch-btn"
+                    <Button
+                      className="flex-1"
                       onClick={() =>
                         onLaunchTabletopGame(selectedGame, {
                           difficulty: tabletopDifficulty,
                           playMode: tabletopPlayMode,
-                          matchKind: isOnlineActive ? soloMatchKind : 'practice',
+                          matchKind: isOnlineActive
+                            ? soloMatchKind
+                            : 'practice',
                           startNew: false,
                         })
                       }
                     >
-                      ▶ Resume {activeGameMeta.name}
-                    </button>
+                      <Play className="h-4 w-4" />
+                      Resume {activeGameMeta.name}
+                    </Button>
                   )}
-                  <button
-                    type="button"
-                    className={`btn ${hasSavedCurrentTabletop ? 'btn-secondary' : 'btn-primary'} hub-launch-btn`}
+                  <Button
+                    variant={hasSavedCurrentTabletop ? 'secondary' : 'default'}
+                    className="flex-1"
                     onClick={() =>
                       onLaunchTabletopGame(selectedGame, {
                         difficulty: tabletopDifficulty,
@@ -556,7 +571,7 @@ export function StartScreen({
                     }
                   >
                     New {activeGameMeta.name} Game
-                  </button>
+                  </Button>
                 </>
               )}
             </div>
@@ -569,17 +584,14 @@ export function StartScreen({
               <div className="hub-gate-box">
                 <p>
                   {canGoOnline
-                    ? 'Sign in with your account to create rooms, invite friends with a QR code, or queue for Quick Match.'
+                    ? 'Sign in with your account to create rooms, invite friends with a QR code, or queue for Rated Quick Match.'
                     : 'You are currently offline. Reconnect to the internet and sign in to play online.'}
                 </p>
                 {canGoOnline && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => setAuthModalOpen(true)}
-                  >
+                  <Button onClick={openAuthModal}>
+                    <LogIn className="h-4 w-4" />
                     Sign In / Create Account
-                  </button>
+                  </Button>
                 )}
               </div>
             ) : (
@@ -591,60 +603,54 @@ export function StartScreen({
                 )}
 
                 <div className="find-game-actions">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
+                  <Button
                     disabled={actionDisabled || isSearchingMatch}
                     onClick={onCreateRoom}
                   >
+                    <Plus className="h-4 w-4" />
                     Create {activeGameMeta.name} Room
-                  </button>
+                  </Button>
 
                   {isSearchingMatch ? (
-                    <button
-                      type="button"
-                      className="btn btn-accent"
-                      onClick={onCancelQuickMatch}
-                    >
+                    <Button variant="destructive" onClick={onCancelQuickMatch}>
+                      <X className="h-4 w-4" />
                       Searching... (Cancel)
-                    </button>
+                    </Button>
                   ) : (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
+                    <Button
+                      variant="secondary"
                       disabled={actionDisabled}
                       onClick={onStartQuickMatch}
                     >
-                      Quick Match
-                    </button>
+                      <Swords className="h-4 w-4 text-primary" />
+                      Rated Quick Match
+                    </Button>
                   )}
                 </div>
 
                 <div className="find-game-row">
-                  <input
+                  <Input
                     type="text"
-                    className="room-code-input"
                     placeholder="Room code (e.g. K7M9P2)"
                     value={roomCode}
                     onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
                     maxLength={8}
                     aria-label="Room code"
                   />
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
+                  <Button
+                    variant="secondary"
                     disabled={actionDisabled || !roomCode.trim()}
                     onClick={() => onJoinRoom(roomCode.trim())}
                   >
                     Join Room
-                  </button>
+                  </Button>
                 </div>
 
                 {recentRooms.length > 0 && (
                   <div className="recent-rooms">
                     <div className="recent-rooms-header">
                       <span>My &amp; Recent Rooms</span>
-                      <span className="panel-meta">{recentRooms.length}</span>
+                      <Badge variant="outline">{recentRooms.length}</Badge>
                     </div>
                     <ul className="recent-rooms-list">
                       {recentRooms.map((room) => {
@@ -656,24 +662,32 @@ export function StartScreen({
                               : 'Finished'
                         const roomGameMeta =
                           GAMES.find((g) => g.id === room.gameType) ?? GAMES[0]
+                        const RoomIcon = roomGameMeta.Icon
                         return (
                           <li key={room.gameId} className="recent-room-item">
                             <div className="recent-room-info">
                               <div className="recent-room-top">
-                                <strong className="recent-room-code">
-                                  <span aria-hidden="true">
-                                    {roomGameMeta.icon}
-                                  </span>{' '}
+                                <strong className="recent-room-code flex items-center gap-1.5">
+                                  <RoomIcon
+                                    className="h-3.5 w-3.5 text-primary"
+                                    aria-hidden="true"
+                                  />
                                   {room.roomCode || 'Quick Match'}
                                 </strong>
                                 {room.createdByMe && (
-                                  <span className="recent-room-tag">Host</span>
+                                  <Badge variant="default">Host</Badge>
                                 )}
-                                <span
-                                  className={`recent-room-status recent-room-status-${room.status}`}
+                                <Badge
+                                  variant={
+                                    room.status === 'active'
+                                      ? 'success'
+                                      : room.status === 'waiting'
+                                        ? 'warning'
+                                        : 'outline'
+                                  }
                                 >
                                   {statusLabel}
-                                </span>
+                                </Badge>
                               </div>
                               <span className="recent-room-players">
                                 {roomGameMeta.name} · {room.whiteName} vs{' '}
@@ -681,23 +695,25 @@ export function StartScreen({
                               </span>
                             </div>
                             <div className="recent-room-actions">
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
+                              <Button
+                                variant="secondary"
+                                size="xs"
                                 disabled={actionDisabled}
                                 onClick={() => onReopenRoom(room)}
                               >
-                                Open
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-sm recent-room-remove"
+                                {room.status === 'completed'
+                                  ? 'View'
+                                  : 'Rejoin'}
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
                                 onClick={() => onRemoveRecentRoom(room.gameId)}
-                                aria-label={`Remove room ${room.roomCode || room.gameId}`}
-                                title="Remove from list"
+                                aria-label="Remove saved room"
+                                title="Remove"
                               >
-                                ×
-                              </button>
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
                             </div>
                           </li>
                         )
@@ -715,17 +731,15 @@ export function StartScreen({
             {!isOnlineActive ? (
               <div className="hub-gate-box">
                 <p>
-                  Sign in to view leaderboards and track your ranked wins &amp;
-                  losses across every game and difficulty.
+                  {canGoOnline
+                    ? 'Sign in to view the global tavern standings and track your Ranked wins.'
+                    : 'Leaderboards require an internet connection and a signed-in account.'}
                 </p>
                 {canGoOnline && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => setAuthModalOpen(true)}
-                  >
+                  <Button onClick={openAuthModal}>
+                    <LogIn className="h-4 w-4" />
                     Sign In / Create Account
-                  </button>
+                  </Button>
                 )}
               </div>
             ) : (
@@ -739,29 +753,32 @@ export function StartScreen({
       </section>
 
       {/* Sign In / Create Account Modal (native <dialog>) */}
-      <dialog
-        ref={authDialogRef}
-        className="tavern-dialog auth-modal-card"
-        aria-labelledby={authTitleId}
-        {...({ closedby: 'any' } as Record<string, string>)}
+      <TavernDialog
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        ariaLabelledBy={authTitleId}
+        className="w-[calc(100%-2rem)] max-w-[400px]"
       >
-        <div className="modal-header">
+        <div className="flex items-start justify-between gap-3">
           <div>
-            <h1 id={authTitleId} className="dialog-title">
+            <h1
+              id={authTitleId}
+              className="font-serif text-lg font-semibold text-foreground"
+            >
               {authTab === 'signin' ? 'Sign In' : 'Create Account'}
             </h1>
-            <p className="panel-meta">
-              Unlock Online PvP, Quick Match &amp; Leaderboards
+            <p className="text-xs text-muted-foreground">
+              Unlock Online PvP, Rated Quick Match &amp; Leaderboards
             </p>
           </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
+          <Button
+            variant="ghost"
+            size="icon-sm"
             onClick={() => setAuthModalOpen(false)}
             aria-label="Close"
           >
-            ✕
-          </button>
+            <X className="h-4 w-4" />
+          </Button>
         </div>
 
         <div className="oauth-stack">
@@ -771,12 +788,7 @@ export function StartScreen({
             disabled={isAuthenticating}
             onClick={() => void handleOAuthSignIn('google')}
           >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
               <path
                 fill="#EA4335"
                 d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.8-5.4 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12S6.8 21.5 12 21.5c6.9 0 9.1-4.8 9.1-7.3 0-.5-.1-.9-.1-1.3H12z"
@@ -849,14 +861,10 @@ export function StartScreen({
           </div>
         )}
 
-        <form
-          className="auth-form"
-          onSubmit={(e) => void handleAuthSubmit(e)}
-        >
+        <form className="auth-form" onSubmit={(e) => void handleAuthSubmit(e)}>
           {authTab === 'signup' && (
-            <input
+            <Input
               type="text"
-              className="room-code-input"
               placeholder="Display name"
               value={displayName}
               onChange={(e) => onDisplayNameChange(e.target.value)}
@@ -864,18 +872,16 @@ export function StartScreen({
               required
             />
           )}
-          <input
+          <Input
             type="email"
-            className="room-code-input"
             placeholder="Email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="email"
             required
           />
-          <input
+          <Input
             type="password"
-            className="room-code-input"
             placeholder="Password (min 8 chars)"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -885,19 +891,15 @@ export function StartScreen({
             }
             required
           />
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={isAuthenticating}
-          >
+          <Button type="submit" disabled={isAuthenticating}>
             {isAuthenticating
               ? 'Please wait...'
               : authTab === 'signin'
                 ? 'Sign In'
                 : 'Create Account'}
-          </button>
+          </Button>
         </form>
-      </dialog>
+      </TavernDialog>
     </main>
   )
 }

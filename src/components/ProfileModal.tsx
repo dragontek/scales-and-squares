@@ -1,4 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
+import { Link2, LogOut, Save, Unlink, X } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { TavernDialog } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Separator } from '@/components/ui/separator'
 import type {
   ExternalAuthEntry,
   OAuthProviderOption,
@@ -61,7 +67,7 @@ function ProviderIcon({ provider }: { provider: string }) {
       </svg>
     )
   }
-  return <span aria-hidden="true">🔗</span>
+  return <Link2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
 }
 
 function formatProviderName(name: string, displayName?: string): string {
@@ -88,7 +94,6 @@ export function ProfileModal({
   onUnlinkProvider,
   onSignOut,
 }: ProfileModalProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const [nameDraft, setNameDraft] = useState<string | null>(null)
   const [nameMessage, setNameMessage] = useState<{
@@ -102,69 +107,18 @@ export function ProfileModal({
 
   const currentNameValue = nameDraft ?? displayName
 
-  // Sync open prop with native <dialog>.showModal() / close()
   useEffect(() => {
-    const dialog = dialogRef.current
-    if (!dialog) return
-
     if (open) {
-      if (!dialog.open) {
-        dialog.showModal()
-      }
       void onRefreshSocial()
-    } else if (dialog.open) {
-      dialog.close()
     }
   }, [open, onRefreshSocial])
 
-  // Sync native Esc / closedby="any" dismissal back to React state + Safari fallback
-  useEffect(() => {
-    const dialog = dialogRef.current
-    if (!dialog) return
-
-    const handleClose = () => {
-      dialog.returnValue = ''
-      setNameDraft(null)
-      setNameMessage(null)
-      setSocialMessage(null)
-      onClose()
-    }
-    dialog.addEventListener('close', handleClose)
-
-    // Light-dismiss fallback for browsers without native closedby support (Safari)
-    if (!('closedBy' in HTMLDialogElement.prototype)) {
-      const isOutside = (e: PointerEvent) => {
-        const rect = dialog.getBoundingClientRect()
-        return (
-          e.clientX < rect.left ||
-          e.clientX > rect.right ||
-          e.clientY < rect.top ||
-          e.clientY > rect.bottom
-        )
-      }
-      let pressedOutside = false
-      const onPointerDown = (e: PointerEvent) => {
-        pressedOutside = isOutside(e)
-      }
-      const onPointerUp = (e: PointerEvent) => {
-        if (pressedOutside && isOutside(e) && dialog.open) {
-          dialog.close()
-        }
-        pressedOutside = false
-      }
-      dialog.addEventListener('pointerdown', onPointerDown)
-      dialog.addEventListener('pointerup', onPointerUp)
-      return () => {
-        dialog.removeEventListener('close', handleClose)
-        dialog.removeEventListener('pointerdown', onPointerDown)
-        dialog.removeEventListener('pointerup', onPointerUp)
-      }
-    }
-
-    return () => {
-      dialog.removeEventListener('close', handleClose)
-    }
-  }, [onClose])
+  const handleClose = () => {
+    setNameDraft(null)
+    setNameMessage(null)
+    setSocialMessage(null)
+    onClose()
+  }
 
   const handleSaveName = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -194,10 +148,7 @@ export function ProfileModal({
     setSocialMessage(null)
     const res = await onLinkProvider(providerName)
     if (res.ok) {
-      setSocialMessage({
-        type: 'success',
-        text: `${label} account linked.`,
-      })
+      setSocialMessage({ type: 'success', text: `${label} account linked.` })
     } else {
       setSocialMessage({
         type: 'error',
@@ -210,10 +161,7 @@ export function ProfileModal({
     setSocialMessage(null)
     const res = await onUnlinkProvider(entry.id)
     if (res.ok) {
-      setSocialMessage({
-        type: 'success',
-        text: `${label} account unlinked.`,
-      })
+      setSocialMessage({ type: 'success', text: `${label} account unlinked.` })
     } else {
       setSocialMessage({
         type: 'error',
@@ -222,12 +170,6 @@ export function ProfileModal({
     }
   }
 
-  const handleSignOutClick = async () => {
-    dialogRef.current?.close()
-    await onSignOut()
-  }
-
-  // Merge server-advertised providers with any already-linked providers
   const providerList: OAuthProviderOption[] = [...availableProviders]
   for (const linked of linkedAccounts) {
     if (
@@ -250,64 +192,76 @@ export function ProfileModal({
   const draws = profile?.draws ?? 0
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="tavern-dialog profile-modal-card"
-      aria-labelledby={titleId}
-      {...({ closedby: 'any' } as Record<string, string>)}
+    <TavernDialog
+      open={open}
+      onClose={handleClose}
+      ariaLabelledBy={titleId}
+      className="w-[calc(100%-2rem)] max-w-[420px]"
     >
-      <div className="modal-header">
-        <div className="profile-header-identity">
-          <div className="profile-avatar" aria-hidden="true">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#e7c16c] to-[#c89b3c] font-serif text-lg font-bold text-[#19120d] shadow-sm"
+            aria-hidden="true"
+          >
             {initial}
           </div>
-          <div>
-            <h1 id={titleId} className="dialog-title">
+          <div className="min-w-0">
+            <h1 id={titleId} className="font-serif text-lg font-semibold text-foreground leading-tight">
               Tavern Profile
             </h1>
-            {userEmail && <p className="panel-meta">{userEmail}</p>}
+            {userEmail && (
+              <p className="truncate text-xs text-muted-foreground">
+                {userEmail}
+              </p>
+            )}
           </div>
         </div>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={() => dialogRef.current?.close()}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={handleClose}
           aria-label="Close profile"
         >
-          ✕
-        </button>
+          <X className="h-4 w-4" />
+        </Button>
       </div>
 
       {/* Quick Online Record */}
-      <div className="profile-stats-strip" aria-label="Online record">
-        <div className="profile-stat">
-          <span className="profile-stat-value">{rating}</span>
-          <span className="profile-stat-label">Rating</span>
-        </div>
-        <div className="profile-stat">
-          <span className="profile-stat-value">{wins}</span>
-          <span className="profile-stat-label">Wins</span>
-        </div>
-        <div className="profile-stat">
-          <span className="profile-stat-value">{losses}</span>
-          <span className="profile-stat-label">Losses</span>
-        </div>
-        <div className="profile-stat">
-          <span className="profile-stat-value">{draws}</span>
-          <span className="profile-stat-label">Draws</span>
-        </div>
+      <div
+        className="grid grid-cols-4 gap-1.5 rounded-xl border border-border/70 bg-[#140f0b]/80 px-2 py-2.5"
+        aria-label="Online record"
+      >
+        {[
+          { label: 'Rating', value: rating },
+          { label: 'Wins', value: wins },
+          { label: 'Losses', value: losses },
+          { label: 'Draws', value: draws },
+        ].map((stat) => (
+          <div key={stat.label} className="flex flex-col items-center gap-0.5">
+            <span className="text-base font-bold tabular-nums text-foreground">
+              {stat.value}
+            </span>
+            <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              {stat.label}
+            </span>
+          </div>
+        ))}
       </div>
 
-      {/* Display Name Section */}
-      <section className="profile-section">
-        <h2 className="profile-section-title">Display Name</h2>
+      <Separator />
+
+      {/* Display Name */}
+      <section className="flex flex-col gap-2">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-primary">
+          Display Name
+        </h2>
         <form
-          className="profile-name-form"
+          className="flex items-center gap-2"
           onSubmit={(e) => void handleSaveName(e)}
         >
-          <input
+          <Input
             type="text"
-            className="room-code-input"
             value={currentNameValue}
             onChange={(e) => setNameDraft(e.target.value)}
             placeholder="Your tavern name"
@@ -315,20 +269,21 @@ export function ProfileModal({
             maxLength={24}
             required
           />
-          <button
+          <Button
             type="submit"
-            className="btn btn-primary btn-sm"
+            size="sm"
             disabled={isBusy || !currentNameValue.trim()}
           >
+            <Save className="h-3.5 w-3.5" />
             {isBusy ? 'Saving...' : 'Save'}
-          </button>
+          </Button>
         </form>
         {nameMessage && (
           <p
             className={
               nameMessage.type === 'error'
-                ? 'alert-error profile-feedback'
-                : 'profile-feedback-success'
+                ? 'text-xs text-red-300'
+                : 'text-xs text-emerald-300'
             }
             role={nameMessage.type === 'error' ? 'alert' : 'status'}
           >
@@ -337,51 +292,60 @@ export function ProfileModal({
         )}
       </section>
 
-      {/* Connected Social Accounts Section */}
-      <section className="profile-section">
-        <div className="profile-section-head">
-          <h2 className="profile-section-title">Connected Accounts</h2>
-          {isLoadingSocial && <span className="panel-meta">Syncing...</span>}
+      <Separator />
+
+      {/* Connected Social Accounts */}
+      <section className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-primary">
+            Connected Accounts
+          </h2>
+          {isLoadingSocial && (
+            <span className="text-xs text-muted-foreground">Syncing...</span>
+          )}
         </div>
-        <p className="panel-meta">
+        <p className="text-xs text-muted-foreground">
           Link social providers to sign in faster across devices.
         </p>
 
-        <div className="profile-provider-list">
+        <div className="flex flex-col gap-2">
           {providerList.map((prov) => {
             const linked = linkedAccounts.find(
               (a) => a.provider.toLowerCase() === prov.name.toLowerCase(),
             )
             const label = formatProviderName(prov.name, prov.displayName)
             return (
-              <div key={prov.name} className="profile-provider-row">
-                <div className="profile-provider-info">
+              <div
+                key={prov.name}
+                className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-[#140f0b]/60 px-3 py-2"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
                   <ProviderIcon provider={prov.name} />
-                  <span className="profile-provider-name">{label}</span>
-                  {linked && (
-                    <span className="pill pill-ok profile-linked-pill">
-                      Linked
-                    </span>
-                  )}
+                  <span className="text-sm font-medium text-foreground">
+                    {label}
+                  </span>
+                  {linked && <Badge variant="success">Linked</Badge>}
                 </div>
                 {linked ? (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs"
+                  <Button
+                    variant="ghost"
+                    size="xs"
                     disabled={isBusy}
                     onClick={() => void handleUnlink(linked, label)}
                   >
+                    <Unlink className="h-3.5 w-3.5" />
                     Unlink
-                  </button>
+                  </Button>
                 ) : (
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-xs"
+                  <Button
+                    variant="secondary"
+                    size="xs"
                     disabled={isBusy}
                     onClick={() => void handleLink(prov.name, label)}
                   >
+                    <Link2 className="h-3.5 w-3.5" />
                     Link
-                  </button>
+                  </Button>
                 )}
               </div>
             )
@@ -392,8 +356,8 @@ export function ProfileModal({
           <p
             className={
               socialMessage.type === 'error'
-                ? 'alert-error profile-feedback'
-                : 'profile-feedback-success'
+                ? 'text-xs text-red-300'
+                : 'text-xs text-emerald-300'
             }
             role={socialMessage.type === 'error' ? 'alert' : 'status'}
           >
@@ -402,16 +366,22 @@ export function ProfileModal({
         )}
       </section>
 
-      <div className="profile-footer">
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm profile-signout-btn"
+      <Separator />
+
+      <div className="flex justify-end">
+        <Button
+          variant="destructive"
+          size="sm"
           disabled={isBusy}
-          onClick={() => void handleSignOutClick()}
+          onClick={() => {
+            handleClose()
+            void onSignOut()
+          }}
         >
+          <LogOut className="h-3.5 w-3.5" />
           Sign Out
-        </button>
+        </Button>
       </div>
-    </dialog>
+    </TavernDialog>
   )
 }

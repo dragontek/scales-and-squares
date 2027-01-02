@@ -1,3 +1,5 @@
+import { ArrowLeft, Flag, QrCode, Swords } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import type { OnlineGameRow } from '../lib/pocketbase'
 import type { SpectatorInfo } from '../hooks/useMultiplayerGame'
 
@@ -66,13 +68,10 @@ export function OnlineWaitingBanner({
         <span className="panel-meta">Share Room Code</span>
         <strong className="room-code-display">{online.game.roomCode}</strong>
       </div>
-      <button
-        type="button"
-        className="btn btn-primary btn-sm"
-        onClick={online.onShareRoom}
-      >
+      <Button size="sm" onClick={online.onShareRoom}>
+        <QrCode className="h-3.5 w-3.5" />
         QR / Share Room
-      </button>
+      </Button>
     </div>
   )
 }
@@ -96,51 +95,41 @@ export function OnlineControlsBar({
       <div className="action-buttons">
         {game.status === 'completed' ? (
           <>
-            <button
-              type="button"
-              className="btn btn-primary"
+            <Button
               onClick={() => void online.onChallengeWinner()}
               disabled={isBusy}
             >
+              <Swords className="h-4 w-4" />
               {myRole === 'spectator'
-                ? '⚔ Challenge Winner'
+                ? 'Challenge Winner'
                 : isWinner
                   ? 'Rematch'
-                  : '⚔ Challenge Winner'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={online.onLeaveRoom}
-            >
+                  : 'Challenge Winner'}
+            </Button>
+            <Button variant="secondary" onClick={online.onLeaveRoom}>
+              <ArrowLeft className="h-4 w-4" />
               Leave Room
-            </button>
+            </Button>
           </>
         ) : myRole === 'spectator' ? (
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={online.onLeaveRoom}
-          >
+          <Button variant="secondary" onClick={online.onLeaveRoom}>
+            <ArrowLeft className="h-4 w-4" />
             Leave Room
-          </button>
+          </Button>
         ) : game.status === 'active' || game.status === 'waiting' ? (
-          <button
-            type="button"
-            className="btn btn-secondary"
+          <Button
+            variant="secondary"
             onClick={() => void online.onResign()}
             disabled={isBusy}
           >
+            <Flag className="h-4 w-4" />
             {game.status === 'waiting' ? 'Cancel Room' : 'Resign'}
-          </button>
+          </Button>
         ) : (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={online.onLeaveRoom}
-          >
+          <Button onClick={online.onLeaveRoom}>
+            <ArrowLeft className="h-4 w-4" />
             Back to Hub
-          </button>
+          </Button>
         )}
       </div>
 

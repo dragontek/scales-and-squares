@@ -1,4 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowLeft,
+  HelpCircle,
+  QrCode,
+  Settings,
+  Share2,
+  SlidersHorizontal,
+  Volume2,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { Chess, type Color, type Move, type Square } from 'chess.js'
 import {
   Chessboard,
@@ -1659,14 +1669,15 @@ function App() {
         <div className="app-shell">
           <header className="app-header">
             <div className="brand">
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => setScreen('start')}
                 aria-label="Back to Scales & Squares hub"
               >
-                ← Hub
-              </button>
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Hub
+              </Button>
               <img
                 src={`${import.meta.env.BASE_URL}favicon.svg`}
                 alt=""
@@ -1695,13 +1706,10 @@ function App() {
                         : 'Room PvP'}
                   </span>
                   {onlineGame?.roomCode && (
-                    <button
-                      type="button"
-                      className="btn btn-accent btn-sm"
-                      onClick={() => setShareOpen(true)}
-                    >
+                    <Button size="sm" onClick={() => setShareOpen(true)}>
+                      <Share2 className="h-3.5 w-3.5" />
                       Share Room
-                    </button>
+                    </Button>
                   )}
                 </>
               ) : (
@@ -1722,22 +1730,24 @@ function App() {
                   )}
                 </>
               )}
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => handleOpenTutorial('chess')}
               >
-                ? Rules
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
+                <HelpCircle className="h-3.5 w-3.5" />
+                Rules
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={() => setSettingsOpen(true)}
                 aria-controls="settings-drawer"
                 aria-expanded={settingsOpen}
               >
-                ⚙ Settings
-              </button>
+                <Settings className="h-3.5 w-3.5" />
+                Settings
+              </Button>
             </div>
           </header>
 
@@ -1784,13 +1794,10 @@ function App() {
                         {onlineGame.roomCode}
                       </strong>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => setShareOpen(true)}
-                    >
+                    <Button size="sm" onClick={() => setShareOpen(true)}>
+                      <QrCode className="h-3.5 w-3.5" />
                       QR / Share Room
-                    </button>
+                    </Button>
                   </div>
                 )}
 
@@ -1900,13 +1907,14 @@ function App() {
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       onClick={() => setSettingsOpen(true)}
                     >
-                      {difficulty.label} · ⚙ Options
-                    </button>
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      {difficulty.label} · Options
+                    </Button>
                   </>
                 )}
               </div>
@@ -1931,15 +1939,16 @@ function App() {
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       onClick={() => setSettingsOpen(true)}
                     >
+                      <Settings className="h-3.5 w-3.5" />
                       {coachStatus === 'ready' || ttsStatus === 'ready'
-                        ? '⚙ Voice / LLM'
-                        : '+ AI / Voice'}
-                    </button>
+                        ? 'Voice / LLM'
+                        : 'AI / Voice'}
+                    </Button>
                   </div>
 
                   <div className="coach-feed" aria-live="polite">
@@ -1992,7 +2001,7 @@ function App() {
                                       aria-label={`Speak comment for ${entry.moveLabel}`}
                                       title="Speak comment"
                                     >
-                                      🔊
+                                      <Volume2 className="h-3.5 w-3.5" />
                                     </button>
                                   )}
                                 </div>

@@ -1,3 +1,6 @@
+import { Download, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+
 interface InstallBannerProps {
   canPromptInstall: boolean
   showIosHint: boolean
@@ -18,7 +21,10 @@ export function InstallBanner({
   }
 
   return (
-    <aside className="install-banner" aria-label="Install Chess PWA">
+    <aside
+      className="install-banner"
+      aria-label="Install Scales and Squares PWA"
+    >
       <img
         src={`${import.meta.env.BASE_URL}pwa-192x192.png`}
         alt=""
@@ -40,22 +46,19 @@ export function InstallBanner({
 
       <div className="install-actions">
         {canPromptInstall && (
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={onInstall}
-          >
+          <Button size="sm" onClick={onInstall}>
+            <Download className="h-3.5 w-3.5" />
             Install
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
+        <Button
+          variant="ghost"
+          size="icon-sm"
           onClick={onDismiss}
           aria-label="Dismiss install prompt"
         >
-          ✕
-        </button>
+          <X className="h-4 w-4" />
+        </Button>
       </div>
     </aside>
   )

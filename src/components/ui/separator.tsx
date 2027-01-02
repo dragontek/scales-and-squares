@@ -1,0 +1,10 @@
+import { cn } from '@/lib/utils'
+
+export function Separator({ className }: { className?: string }) {
+  return (
+    <div
+      role="separator"
+      className={cn('h-px w-full bg-border/70 shrink-0', className)}
+    />
+  )
+}

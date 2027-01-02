@@ -1,4 +1,7 @@
-import { useEffect, useRef } from 'react'
+import { useId } from 'react'
+import { BookOpen, Square, Volume2, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { TavernDialog } from '@/components/ui/dialog'
 import { GAME_TUTORIALS } from '../data/gameTutorials'
 import type { HubGameId } from './StartScreen'
 import type { TTSStatus } from '../hooks/useKokoroTTS'
@@ -41,20 +44,8 @@ export function HowToPlayModal({
   onSpeak,
   onStopSpeaking,
 }: HowToPlayModalProps) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null)
-
+  const titleId = useId()
   const tutorial = GAME_TUTORIALS[gameId]
-
-  useEffect(() => {
-    const dialog = dialogRef.current
-    if (!dialog) return
-
-    if (open) {
-      if (!dialog.open) dialog.showModal()
-    } else if (dialog.open) {
-      dialog.close()
-    }
-  }, [open])
 
   const handleClose = () => {
     if (isSpeaking) onStopSpeaking()
@@ -70,110 +61,123 @@ export function HowToPlayModal({
   }
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="tutorial-modal"
-      aria-labelledby="tutorial-modal-title"
+    <TavernDialog
+      open={open}
       onClose={handleClose}
-      onClick={(e) => {
-        if (e.target === dialogRef.current) {
-          handleClose()
-        }
-      }}
+      ariaLabelledBy={titleId}
+      className="w-[calc(100%-2rem)] max-w-[520px]"
     >
-      <div className="tutorial-card">
-        <div className="drawer-header">
-          <h2 id="tutorial-modal-title">How to Play</h2>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={handleClose}
-            aria-label="Close tutorial"
-            autoFocus
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <BookOpen className="h-4 w-4 text-primary" aria-hidden="true" />
+          <h1
+            id={titleId}
+            className="font-serif text-lg font-semibold text-foreground"
           >
-            ✕
-          </button>
+            How to Play
+          </h1>
         </div>
-
-        <div className="tutorial-body">
-          <div className="leaderboard-tabs" role="tablist" aria-label="Game tutorials">
-            {GAME_TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={gameId === tab.id}
-                className={`tab-pill ${gameId === tab.id ? 'tab-pill-active' : ''}`}
-                onClick={() => {
-                  if (isSpeaking) onStopSpeaking()
-                  onSelectGame(tab.id)
-                }}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="tutorial-hero">
-            <div>
-              <h3>{tutorial.title}</h3>
-              <p className="panel-meta">{tutorial.tagline}</p>
-            </div>
-
-            <button
-              type="button"
-              className={`btn btn-sm ${isSpeaking ? 'btn-secondary' : 'btn-primary'}`}
-              onClick={handleReadAloud}
-            >
-              {isSynthesizing
-                ? 'Synthesizing...'
-                : isSpeaking
-                  ? '⏹ Stop'
-                  : ttsEngine === 'kokoro' && ttsStatus === 'ready'
-                    ? '🔊 Read (Kokoro UK)'
-                    : '🔊 Read Aloud (UK)'}
-            </button>
-          </div>
-
-          {ttsStatus === 'loading' && (
-            <div className="coach-progress" aria-live="polite">
-              <progress max={1} value={ttsProgress} />
-              <span>
-                {Math.round(ttsProgress * 100)}% —{' '}
-                {ttsProgressText || 'Loading Kokoro UK voice (~86 MB)...'}
-              </span>
-            </div>
-          )}
-
-          {ttsError && (
-            <div className="alert-error" role="alert">
-              {ttsError}
-            </div>
-          )}
-
-          <div className="tutorial-goal">
-            <strong>Goal:</strong> {tutorial.goal}
-          </div>
-
-          <div className="tutorial-section">
-            <h4>Rules</h4>
-            <ul className="tutorial-list">
-              {tutorial.rules.map((rule) => (
-                <li key={rule}>{rule}</li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="tutorial-section">
-            <h4>Pub Tips</h4>
-            <ul className="tutorial-list">
-              {tutorial.tips.map((tip) => (
-                <li key={tip}>{tip}</li>
-              ))}
-            </ul>
-          </div>
-        </div>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={handleClose}
+          aria-label="Close tutorial"
+          autoFocus
+        >
+          <X className="h-4 w-4" />
+        </Button>
       </div>
-    </dialog>
+
+      <div
+        className="leaderboard-tabs"
+        role="tablist"
+        aria-label="Game tutorials"
+      >
+        {GAME_TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={gameId === tab.id}
+            className={`tab-pill ${gameId === tab.id ? 'tab-pill-active' : ''}`}
+            onClick={() => {
+              if (isSpeaking) onStopSpeaking()
+              onSelectGame(tab.id)
+            }}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-serif text-base font-semibold text-foreground">
+            {tutorial.title}
+          </h2>
+          <p className="text-xs text-muted-foreground">{tutorial.tagline}</p>
+        </div>
+
+        <Button
+          variant={isSpeaking ? 'secondary' : 'default'}
+          size="sm"
+          onClick={handleReadAloud}
+        >
+          {isSynthesizing ? (
+            'Synthesizing...'
+          ) : isSpeaking ? (
+            <>
+              <Square className="h-3.5 w-3.5" />
+              Stop
+            </>
+          ) : (
+            <>
+              <Volume2 className="h-3.5 w-3.5" />
+              {ttsEngine === 'kokoro' && ttsStatus === 'ready'
+                ? 'Read (Kokoro UK)'
+                : 'Read Aloud (UK)'}
+            </>
+          )}
+        </Button>
+      </div>
+
+      {ttsStatus === 'loading' && (
+        <div className="coach-progress" aria-live="polite">
+          <progress max={1} value={ttsProgress} />
+          <span>
+            {Math.round(ttsProgress * 100)}% —{' '}
+            {ttsProgressText || 'Loading Kokoro UK voice...'}
+          </span>
+        </div>
+      )}
+
+      {ttsError && (
+        <div className="alert-error" role="alert">
+          {ttsError}
+        </div>
+      )}
+
+      <div className="tutorial-goal">
+        <strong>Goal:</strong> {tutorial.goal}
+      </div>
+
+      <div className="tutorial-section">
+        <h4>Rules</h4>
+        <ul className="tutorial-list">
+          {tutorial.rules.map((rule) => (
+            <li key={rule}>{rule}</li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="tutorial-section">
+        <h4>Pub Tips</h4>
+        <ul className="tutorial-list">
+          {tutorial.tips.map((tip) => (
+            <li key={tip}>{tip}</li>
+          ))}
+        </ul>
+      </div>
+    </TavernDialog>
   )
 }

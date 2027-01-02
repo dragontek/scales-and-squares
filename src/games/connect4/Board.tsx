@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, HelpCircle, Settings, Share2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import {
   applyConnect4Move,
   C4_COLS,
@@ -282,13 +284,10 @@ export function Connect4Board({
     <div className="app-shell">
       <header className="app-header">
         <div className="brand">
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={onBackToHub}
-          >
-            ← Hub
-          </button>
+          <Button variant="ghost" size="sm" onClick={onBackToHub}>
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Hub
+          </Button>
           <img
             src={`${import.meta.env.BASE_URL}favicon.svg`}
             alt=""
@@ -317,13 +316,10 @@ export function Connect4Board({
                     : 'Room PvP'}
               </span>
               {online.game.roomCode && (
-                <button
-                  type="button"
-                  className="btn btn-accent btn-sm"
-                  onClick={online.onShareRoom}
-                >
+                <Button size="sm" onClick={online.onShareRoom}>
+                  <Share2 className="h-3.5 w-3.5" />
                   Share Room
-                </button>
+                </Button>
               )}
             </>
           ) : (
@@ -335,20 +331,14 @@ export function Connect4Board({
                   : 'Practice'}
             </span>
           )}
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={onOpenTutorial}
-          >
-            ? Rules
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={onOpenSettings}
-          >
-            ⚙ Settings
-          </button>
+          <Button variant="ghost" size="sm" onClick={onOpenTutorial}>
+            <HelpCircle className="h-3.5 w-3.5" />
+            Rules
+          </Button>
+          <Button variant="secondary" size="sm" onClick={onOpenSettings}>
+            <Settings className="h-3.5 w-3.5" />
+            Settings
+          </Button>
         </div>
       </header>
 

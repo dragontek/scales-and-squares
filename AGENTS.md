@@ -24,7 +24,8 @@ This document captures the architecture, product rules, and coding standards for
   - Collections (`users` extensions, `games`, `matchmaking_queue`, `leaderboard_stats`) are auto-created on startup in `server/schema.go`.
   - All online mutations (`create-room`, `join-room`, `challenge-winner`, `queue-matchmake`, `cancel-matchmake`, `submit-move`, `resign-game`, `record-ai-result`, `online-coach`) run in-process under `/api/ss/*` (`server/routes.go`) with PocketBase auth (`apis.RequireAuth()`). Direct client writes to game/leaderboard tables remain disabled (`null` rules).
 - **Frontend (`src/`):**
-  - React 19 + Vite + TypeScript; **Node.js 24+ LTS compatible** (`"engines": { "node": ">=24.0.0" }`), CI & Docker build on Node 26 Active LTS.
+  - React 19 + Vite + TypeScript + **Tailwind CSS v4** + **shadcn/ui** primitives (`src/components/ui/`) + **Lucide** icons (`lucide-react`). Avoid raw Unicode/emoji glyphs for UI chrome; use `lucide-react` icons and `src/components/ui/*` components (`Button`, `Badge`, `Input`, `Select`, `Switch`, `TavernDialog`, `Card`, `Separator`) for visual consistency.
+  - **Node.js 24+ LTS compatible** (`"engines": { "node": ">=24.0.0" }`), CI & Docker build on Node 26 Active LTS.
   - `src/lib/pocketbase.ts` defaults to `window.location.origin` when embedded (or `VITE_POCKETBASE_URL` when hosted separately).
   - **Game Isolation:** Every game lives under `src/games/<name>/`:
     - `src/games/chess/` — `useStockfish.ts`, `pieces.tsx` (Chess.com Classic SVG Staunton pieces), `analysis.ts`.
