@@ -317,15 +317,16 @@ interface PersistedAppState {
 }
 
 function hasSavedBoardHistory(storageKey: string): boolean {
-  const saved = readStorage<{ history?: unknown[]; state?: { gameOver?: boolean } } | null>(
-    storageKey,
-    null,
-  )
+  const saved = readStorage<{
+    history?: unknown[]
+    inSession?: boolean
+    state?: { gameOver?: boolean }
+  } | null>(storageKey, null)
   return Boolean(
     saved &&
-      Array.isArray(saved.history) &&
-      saved.history.length > 0 &&
-      !saved.state?.gameOver,
+      !saved.state?.gameOver &&
+      (saved.inSession ||
+        (Array.isArray(saved.history) && saved.history.length > 0)),
   )
 }
 
@@ -333,6 +334,7 @@ interface PersistedChessAi {
   moves: string[]
   difficultyId?: string
   matchKind?: SoloMatchKind
+  inSession?: boolean
   updatedAt?: number
 }
 
@@ -434,6 +436,16 @@ function App() {
     nonce: number
   } | null>(null)
   const [evalLabel, setEvalLabel] = useState<string>('0.0')
+  const [chessInSession, setChessInSession] = useState<boolean>(() => {
+    const saved = readStorage<PersistedChessAi | null>(
+      CHESS_AI_STORAGE_KEY,
+      null,
+    )
+    return Boolean(
+      !initialChess.isGameOver() &&
+        (saved?.inSession || (saved?.moves?.length ?? 0) > 0),
+    )
+  })
   const [cloudSyncTick, setCloudSyncTick] = useState(0)
   const [networkOnline, setNetworkOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -703,35 +715,49 @@ function App() {
   }, [])
 
   const syncFromGame = useCallback(
-    (skipCloudSync = false) => {
+    (options?: {
+      skipCloudSync?: boolean
+      inSession?: boolean
+      immediate?: boolean
+      matchKindOverride?: SoloMatchKind
+    }) => {
       const game = gameRef.current!
       const nextSnap = createSnapshot(game)
       setSnapshot(nextSnap)
       const moves = game.history()
+      const nextInSession =
+        options?.inSession !== undefined
+          ? options.inSession
+          : !game.isGameOver() && (chessInSession || moves.length > 0)
+      setChessInSession(nextInSession)
+      const effectiveMatchKind =
+        options?.matchKindOverride ?? activeChessMatchKind
       const now = Date.now()
       const payload: PersistedChessAi = {
         moves,
         difficultyId,
-        matchKind: activeChessMatchKind,
+        matchKind: effectiveMatchKind,
+        inSession: nextInSession,
         updatedAt: now,
       }
       writeStorage<PersistedChessAi>(CHESS_AI_STORAGE_KEY, payload)
-      if (!skipCloudSync) {
-        const active = moves.length > 0 && !game.isGameOver()
+      if (!options?.skipCloudSync) {
+        const active = nextInSession && !game.isGameOver()
         syncSessionToCloud(
           'chess',
           active
             ? {
                 moves,
                 difficultyId,
-                matchKind: activeChessMatchKind,
+                matchKind: effectiveMatchKind,
+                inSession: true,
               }
             : null,
-          !active,
+          Boolean(options?.immediate) || !active,
         )
       }
     },
-    [activeChessMatchKind, difficultyId],
+    [activeChessMatchKind, chessInSession, difficultyId],
   )
 
   // Pull & subscribe to real-time cross-device solo sessions on the user's PocketBase profile
@@ -754,6 +780,12 @@ function App() {
         if (saved?.matchKind) {
           setActiveChessMatchKind(saved.matchKind)
         }
+        setChessInSession(
+          Boolean(
+            !gameRef.current.isGameOver() &&
+              (saved?.inSession || (saved?.moves?.length ?? 0) > 0),
+          ),
+        )
         setSnapshot(createSnapshot(gameRef.current))
       }
       setCloudSyncTick((t) => t + 1)
@@ -1229,7 +1261,7 @@ function App() {
     setEvalLabel('0.0')
     clearSelection()
     clearComments()
-    syncFromGame()
+    syncFromGame({ inSession: true, immediate: true })
     if (isEngineReady) {
       void primePreMoveEval(gameRef.current.fen(), session)
     }
@@ -1245,17 +1277,61 @@ function App() {
 
   const handleStartNewAiGame = useCallback(() => {
     leaveOnlineGame()
+    const nextKind: SoloMatchKind = effectiveOnline ? soloMatchKind : 'practice'
     setSelectedGame('chess')
     setGameMode('ai')
-    setActiveChessMatchKind(effectiveOnline ? soloMatchKind : 'practice')
-    handleNewGame()
+    setActiveChessMatchKind(nextKind)
+    const session = ++gameSessionRef.current
+    recordedAiSessionRef.current = -1
+    preMoveEvalRef.current = null
+    stopThinking()
+    stopSpeaking()
+    gameRef.current.reset()
+    setEvalLabel('0.0')
+    clearSelection()
+    clearComments()
+    syncFromGame({
+      inSession: true,
+      immediate: true,
+      matchKindOverride: nextKind,
+    })
+    if (isEngineReady) {
+      void primePreMoveEval(gameRef.current.fen(), session)
+    }
     setScreen('chess')
-  }, [effectiveOnline, handleNewGame, leaveOnlineGame, soloMatchKind])
+  }, [
+    clearComments,
+    clearSelection,
+    effectiveOnline,
+    isEngineReady,
+    leaveOnlineGame,
+    primePreMoveEval,
+    soloMatchKind,
+    stopSpeaking,
+    stopThinking,
+    syncFromGame,
+  ])
 
   const handleEndChessGame = useCallback(() => {
-    handleNewGame()
+    gameSessionRef.current += 1
+    recordedAiSessionRef.current = -1
+    preMoveEvalRef.current = null
+    stopThinking()
+    stopSpeaking()
+    gameRef.current.reset()
+    setEvalLabel('0.0')
+    clearSelection()
+    clearComments()
+    syncFromGame({ inSession: false, immediate: true })
     handleBackToHub()
-  }, [handleBackToHub, handleNewGame])
+  }, [
+    clearComments,
+    clearSelection,
+    handleBackToHub,
+    stopSpeaking,
+    stopThinking,
+    syncFromGame,
+  ])
 
   const handleLaunchTabletopGame = useCallback(
     (
@@ -1501,7 +1577,9 @@ function App() {
       : null
 
   const hasActiveGame =
-    (gameMode === 'ai' && snapshot.history.length > 0 && !status.isGameOver) ||
+    (gameMode === 'ai' &&
+      (chessInSession || snapshot.history.length > 0) &&
+      !status.isGameOver) ||
     activeOnlineGameType === 'chess'
 
   const hasSavedTabletopGame = useMemo(

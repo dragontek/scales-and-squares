@@ -38,6 +38,7 @@ interface PersistedConnect4 {
   history: Connect4State[]
   difficulty: Connect4Difficulty
   matchKind?: 'ranked' | 'practice'
+  inSession?: boolean
   updatedAt?: number
 }
 
@@ -117,13 +118,16 @@ export function Connect4Board({
   const displayState = online ? (onlineState ?? createInitialConnect4State()) : state
   const lastOnlineMoveRef = useRef<string | null>(null)
   const skipNextCloudSyncRef = useRef(false)
+  const remoteHydratedRef = useRef(false)
 
   // Live-update the solo board when another device makes a move
   useEffect(() => {
     if (online) return
     return onCloudSessionUpdate('connect4', () => {
       const remote = loadConnect4State()
+      requestIdRef.current += 1
       skipNextCloudSyncRef.current = true
+      remoteHydratedRef.current = true
       setIsAiThinking(false)
       if (remote) {
         setState(remote.state)
@@ -150,11 +154,13 @@ export function Connect4Board({
 
   useEffect(() => {
     const trimmedHistory = history.slice(-42)
+    const active = !state.gameOver
     const payload: PersistedConnect4 = {
       state,
       history: trimmedHistory,
       difficulty,
       matchKind: activeMatchKind,
+      inSession: active,
       updatedAt: Date.now(),
     }
     writeStorage<PersistedConnect4>(CONNECT4_STORAGE_KEY, payload)
@@ -163,7 +169,6 @@ export function Connect4Board({
         skipNextCloudSyncRef.current = false
         return
       }
-      const active = trimmedHistory.length > 0 && !state.gameOver
       syncSessionToCloud(
         'connect4',
         active
@@ -172,9 +177,10 @@ export function Connect4Board({
               history: trimmedHistory,
               difficulty,
               matchKind: activeMatchKind,
+              inSession: true,
             }
           : null,
-        state.gameOver,
+        trimmedHistory.length === 0 || state.gameOver,
       )
     }
   }, [activeMatchKind, difficulty, history, online, state])
@@ -214,7 +220,7 @@ export function Connect4Board({
   }, [])
 
   useEffect(() => {
-    if (online || state.gameOver || state.turn !== 'Y') return
+    if (online || remoteHydratedRef.current || state.gameOver || state.turn !== 'Y') return
     const worker = workerRef.current
     if (!worker) return
 
@@ -272,6 +278,7 @@ export function Connect4Board({
       }
       const next = applyConnect4Move(state, col)
       if (!next) return
+      remoteHydratedRef.current = false
       playSoundEffect(next.gameOver ? 'gameover' : 'drop')
       setHistory((prev) => [...prev, state])
       setState(next)
@@ -296,6 +303,7 @@ export function Connect4Board({
 
   const handleNewGame = useCallback(() => {
     requestIdRef.current += 1
+    remoteHydratedRef.current = false
     setIsAiThinking(false)
     reportedRef.current = false
     setHistory([])

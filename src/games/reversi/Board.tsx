@@ -39,6 +39,7 @@ interface PersistedReversi {
   history: ReversiState[]
   difficulty: ReversiDifficulty
   matchKind?: 'ranked' | 'practice'
+  inSession?: boolean
   updatedAt?: number
 }
 
@@ -114,13 +115,16 @@ export function ReversiBoard({
   const displayState = online ? (onlineState ?? createInitialReversiState()) : state
   const lastOnlineMoveRef = useRef<string | null>(null)
   const skipNextCloudSyncRef = useRef(false)
+  const remoteHydratedRef = useRef(false)
 
   // Live-update the solo board when another device makes a move
   useEffect(() => {
     if (online) return
     return onCloudSessionUpdate('reversi', () => {
       const remote = loadReversiState()
+      requestIdRef.current += 1
       skipNextCloudSyncRef.current = true
+      remoteHydratedRef.current = true
       setIsAiThinking(false)
       if (remote) {
         setState(remote.state)
@@ -147,11 +151,13 @@ export function ReversiBoard({
 
   useEffect(() => {
     const trimmedHistory = history.slice(-64)
+    const active = !state.gameOver
     const payload: PersistedReversi = {
       state,
       history: trimmedHistory,
       difficulty,
       matchKind: activeMatchKind,
+      inSession: active,
       updatedAt: Date.now(),
     }
     writeStorage<PersistedReversi>(REVERSI_STORAGE_KEY, payload)
@@ -160,7 +166,6 @@ export function ReversiBoard({
         skipNextCloudSyncRef.current = false
         return
       }
-      const active = trimmedHistory.length > 0 && !state.gameOver
       syncSessionToCloud(
         'reversi',
         active
@@ -169,9 +174,10 @@ export function ReversiBoard({
               history: trimmedHistory,
               difficulty,
               matchKind: activeMatchKind,
+              inSession: true,
             }
           : null,
-        state.gameOver,
+        trimmedHistory.length === 0 || state.gameOver,
       )
     }
   }, [activeMatchKind, difficulty, history, online, state])
@@ -212,7 +218,7 @@ export function ReversiBoard({
 
   // Trigger AI move whenever it is White's turn in vs-Computer mode
   useEffect(() => {
-    if (online || state.gameOver || state.turn !== 'W') return
+    if (online || remoteHydratedRef.current || state.gameOver || state.turn !== 'W') return
     const worker = workerRef.current
     if (!worker) return
 
@@ -288,6 +294,7 @@ export function ReversiBoard({
       }
       if (state.gameOver || isAiThinking) return
       if (state.turn !== 'B') return
+      remoteHydratedRef.current = false
 
       const next = applyReversiMove(state, row, col)
       if (!next) return
@@ -317,6 +324,7 @@ export function ReversiBoard({
 
   const handleNewGame = useCallback(() => {
     requestIdRef.current += 1
+    remoteHydratedRef.current = false
     setIsAiThinking(false)
     reportedRef.current = false
     setHistory([])

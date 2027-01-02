@@ -158,7 +158,7 @@ export function syncSessionToCloud(
   flushTimer = window.setTimeout(() => {
     flushTimer = null
     void flushPendingCloudSessions()
-  }, 450)
+  }, 200)
 }
 
 /**

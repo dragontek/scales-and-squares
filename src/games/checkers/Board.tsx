@@ -40,6 +40,7 @@ interface PersistedCheckers {
   history: CheckersState[]
   difficulty: CheckersDifficulty
   matchKind?: 'ranked' | 'practice'
+  inSession?: boolean
   updatedAt?: number
 }
 
@@ -119,13 +120,16 @@ export function CheckersBoard({
   const displayState = online ? (onlineState ?? createInitialCheckersState()) : state
   const lastOnlineMoveRef = useRef<string | null>(null)
   const skipNextCloudSyncRef = useRef(false)
+  const remoteHydratedRef = useRef(false)
 
   // Live-update the solo board when another device makes a move
   useEffect(() => {
     if (online) return
     return onCloudSessionUpdate('checkers', () => {
       const remote = loadCheckersState()
+      requestIdRef.current += 1
       skipNextCloudSyncRef.current = true
+      remoteHydratedRef.current = true
       setIsAiThinking(false)
       setSelected(null)
       if (remote) {
@@ -153,11 +157,13 @@ export function CheckersBoard({
 
   useEffect(() => {
     const trimmedHistory = history.slice(-80)
+    const active = !state.gameOver
     const payload: PersistedCheckers = {
       state,
       history: trimmedHistory,
       difficulty,
       matchKind: activeMatchKind,
+      inSession: active,
       updatedAt: Date.now(),
     }
     writeStorage<PersistedCheckers>(CHECKERS_STORAGE_KEY, payload)
@@ -166,7 +172,6 @@ export function CheckersBoard({
         skipNextCloudSyncRef.current = false
         return
       }
-      const active = trimmedHistory.length > 0 && !state.gameOver
       syncSessionToCloud(
         'checkers',
         active
@@ -175,9 +180,10 @@ export function CheckersBoard({
               history: trimmedHistory,
               difficulty,
               matchKind: activeMatchKind,
+              inSession: true,
             }
           : null,
-        state.gameOver,
+        trimmedHistory.length === 0 || state.gameOver,
       )
     }
   }, [activeMatchKind, difficulty, history, online, state])
@@ -223,7 +229,7 @@ export function CheckersBoard({
   }, [])
 
   useEffect(() => {
-    if (online || state.gameOver || state.turn !== 'B') return
+    if (online || remoteHydratedRef.current || state.gameOver || state.turn !== 'B') return
     const worker = workerRef.current
     if (!worker) return
 
@@ -311,6 +317,7 @@ export function CheckersBoard({
           void online.onSubmitMove({ move: targetMove })
           return
         }
+        remoteHydratedRef.current = false
         const next = applyCheckersMove(state, targetMove)
         if (next) {
           playSoundEffect(
@@ -358,6 +365,7 @@ export function CheckersBoard({
 
   const handleNewGame = useCallback(() => {
     requestIdRef.current += 1
+    remoteHydratedRef.current = false
     setIsAiThinking(false)
     setSelected(null)
     reportedRef.current = false
