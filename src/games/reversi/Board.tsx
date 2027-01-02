@@ -116,6 +116,7 @@ export function ReversiBoard({
   const lastOnlineMoveRef = useRef<string | null>(null)
   const skipNextCloudSyncRef = useRef(false)
   const remoteHydratedRef = useRef(false)
+  const endedRef = useRef(false)
 
   // Live-update the solo board when another device makes a move
   useEffect(() => {
@@ -150,6 +151,7 @@ export function ReversiBoard({
   }, [displayState.gameOver, online])
 
   useEffect(() => {
+    if (endedRef.current) return
     const trimmedHistory = history.slice(-64)
     const active = !state.gameOver
     const payload: PersistedReversi = {
@@ -332,11 +334,10 @@ export function ReversiBoard({
   }, [])
 
   const handleEndGame = useCallback(() => {
+    endedRef.current = true
     requestIdRef.current += 1
     setIsAiThinking(false)
     reportedRef.current = false
-    setHistory([])
-    setState(createInitialReversiState())
     removeStorage(REVERSI_STORAGE_KEY)
     syncSessionToCloud('reversi', null, true)
     onBackToHub()

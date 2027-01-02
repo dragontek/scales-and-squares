@@ -28,7 +28,7 @@ import {
   readSavedOnlineGame,
   useMultiplayerGame,
 } from './hooks/useMultiplayerGame'
-import { readStorage, writeStorage } from './lib/storage'
+import { readStorage, removeStorage, writeStorage } from './lib/storage'
 import {
   pullCloudSessionsIntoLocal,
   subscribeCloudSessions,
@@ -521,6 +521,7 @@ function App() {
   }, [screen])
 
   const handleBackToHub = useCallback(() => {
+    setCloudSyncTick((t) => t + 1)
     if (
       historyDepthRef.current > 0 &&
       window.history.state?.screen === screen
@@ -1322,7 +1323,10 @@ function App() {
     setEvalLabel('0.0')
     clearSelection()
     clearComments()
-    syncFromGame({ inSession: false, immediate: true })
+    setChessInSession(false)
+    setSnapshot(createSnapshot(gameRef.current))
+    removeStorage(CHESS_AI_STORAGE_KEY)
+    syncSessionToCloud('chess', null, true)
     handleBackToHub()
   }, [
     clearComments,
@@ -1330,7 +1334,6 @@ function App() {
     handleBackToHub,
     stopSpeaking,
     stopThinking,
-    syncFromGame,
   ])
 
   const handleLaunchTabletopGame = useCallback(

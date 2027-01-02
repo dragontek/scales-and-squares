@@ -119,6 +119,7 @@ export function Connect4Board({
   const lastOnlineMoveRef = useRef<string | null>(null)
   const skipNextCloudSyncRef = useRef(false)
   const remoteHydratedRef = useRef(false)
+  const endedRef = useRef(false)
 
   // Live-update the solo board when another device makes a move
   useEffect(() => {
@@ -153,6 +154,7 @@ export function Connect4Board({
   }, [displayState.gameOver, online])
 
   useEffect(() => {
+    if (endedRef.current) return
     const trimmedHistory = history.slice(-42)
     const active = !state.gameOver
     const payload: PersistedConnect4 = {
@@ -311,11 +313,10 @@ export function Connect4Board({
   }, [])
 
   const handleEndGame = useCallback(() => {
+    endedRef.current = true
     requestIdRef.current += 1
     setIsAiThinking(false)
     reportedRef.current = false
-    setHistory([])
-    setState(createInitialConnect4State())
     removeStorage(CONNECT4_STORAGE_KEY)
     syncSessionToCloud('connect4', null, true)
     onBackToHub()

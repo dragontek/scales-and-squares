@@ -121,6 +121,7 @@ export function CheckersBoard({
   const lastOnlineMoveRef = useRef<string | null>(null)
   const skipNextCloudSyncRef = useRef(false)
   const remoteHydratedRef = useRef(false)
+  const endedRef = useRef(false)
 
   // Live-update the solo board when another device makes a move
   useEffect(() => {
@@ -156,6 +157,7 @@ export function CheckersBoard({
   }, [displayState.gameOver, online])
 
   useEffect(() => {
+    if (endedRef.current) return
     const trimmedHistory = history.slice(-80)
     const active = !state.gameOver
     const payload: PersistedCheckers = {
@@ -374,12 +376,11 @@ export function CheckersBoard({
   }, [])
 
   const handleEndGame = useCallback(() => {
+    endedRef.current = true
     requestIdRef.current += 1
     setIsAiThinking(false)
     setSelected(null)
     reportedRef.current = false
-    setHistory([])
-    setState(createInitialCheckersState())
     removeStorage(CHECKERS_STORAGE_KEY)
     syncSessionToCloud('checkers', null, true)
     onBackToHub()
