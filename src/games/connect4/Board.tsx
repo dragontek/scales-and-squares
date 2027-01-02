@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowLeft,
+  Flag,
+  Grid3X3,
+  RotateCcw,
+  Settings,
+  Share2,
+  Undo2,
+} from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
   applyConnect4Move,
   C4_COLS,
   createInitialConnect4State,
@@ -7,7 +18,11 @@ import {
   type Connect4State,
 } from './engine'
 import type { Connect4Difficulty } from './ai'
-import { readStorage, writeStorage } from '../../lib/storage'
+import { readStorage, removeStorage, writeStorage } from '../../lib/storage'
+import {
+  onCloudSessionUpdate,
+  syncSessionToCloud,
+} from '../../lib/cloudSessions'
 import { playSoundEffect } from '../../lib/soundEffects'
 import {
   getOnlineTabletopStatus,
@@ -22,7 +37,9 @@ interface PersistedConnect4 {
   state: Connect4State
   history: Connect4State[]
   difficulty: Connect4Difficulty
-  playMode: 'ai' | 'local'
+  matchKind?: 'ranked' | 'practice'
+  inSession?: boolean
+  updatedAt?: number
 }
 
 function loadConnect4State(): PersistedConnect4 | null {
@@ -46,13 +63,11 @@ interface Connect4BoardProps {
   online?: TabletopOnlineProps | null
   launchConfig?: {
     difficulty: Connect4Difficulty
-    playMode: 'ai' | 'local'
     startNew: boolean
     nonce: number
   } | null
   onBackToHub: () => void
   onOpenSettings: () => void
-  onOpenTutorial: () => void
   onGameComplete?: (
     difficulty: Connect4Difficulty,
     outcome: 'win' | 'loss' | 'draw',
@@ -65,7 +80,6 @@ export function Connect4Board({
   launchConfig = null,
   onBackToHub,
   onOpenSettings,
-  onOpenTutorial,
   onGameComplete,
 }: Connect4BoardProps) {
   const initialSaved = useMemo(() => loadConnect4State(), [])
@@ -77,22 +91,20 @@ export function Connect4Board({
   const [history, setHistory] = useState<Connect4State[]>(() =>
     launchConfig?.startNew ? [] : (initialSaved?.history ?? []),
   )
-  const [difficulty, setDifficulty] = useState<Connect4Difficulty>(
+  const [difficulty] = useState<Connect4Difficulty>(
     () =>
       launchConfig?.startNew
         ? launchConfig.difficulty
         : (initialSaved?.difficulty ?? launchConfig?.difficulty ?? 'medium'),
   )
-  const [playMode, setPlayMode] = useState<'ai' | 'local'>(
-    () =>
-      launchConfig?.startNew
-        ? launchConfig.playMode
-        : (initialSaved?.playMode ?? launchConfig?.playMode ?? 'ai'),
+  const [activeMatchKind] = useState<'ranked' | 'practice'>(() =>
+    launchConfig?.startNew
+      ? matchKind
+      : (initialSaved?.matchKind ?? matchKind),
   )
   const [hoverCol, setHoverCol] = useState<number | null>(null)
   const [isAiThinking, setIsAiThinking] = useState(false)
-  const isRanked = !online && matchKind === 'ranked' && playMode === 'ai'
-  const isMidGame = !online && history.length > 0 && !state.gameOver
+  const isRanked = !online && activeMatchKind === 'ranked'
 
   const onlineState = useMemo<Connect4State | null>(() => {
     if (!online?.game.stateJson) return null
@@ -105,6 +117,28 @@ export function Connect4Board({
 
   const displayState = online ? (onlineState ?? createInitialConnect4State()) : state
   const lastOnlineMoveRef = useRef<string | null>(null)
+  const skipNextCloudSyncRef = useRef(false)
+  const remoteHydratedRef = useRef(false)
+  const endedRef = useRef(false)
+
+  // Live-update the solo board when another device makes a move
+  useEffect(() => {
+    if (online) return
+    return onCloudSessionUpdate('connect4', () => {
+      const remote = loadConnect4State()
+      requestIdRef.current += 1
+      skipNextCloudSyncRef.current = true
+      remoteHydratedRef.current = true
+      setIsAiThinking(false)
+      if (remote) {
+        setState(remote.state)
+        setHistory(remote.history ?? [])
+      } else {
+        setState(createInitialConnect4State())
+        setHistory([])
+      }
+    })
+  }, [online])
 
   useEffect(() => {
     if (!online) {
@@ -120,13 +154,38 @@ export function Connect4Board({
   }, [displayState.gameOver, online])
 
   useEffect(() => {
-    writeStorage<PersistedConnect4>(CONNECT4_STORAGE_KEY, {
+    if (endedRef.current) return
+    const trimmedHistory = history.slice(-42)
+    const active = !state.gameOver
+    const payload: PersistedConnect4 = {
       state,
-      history: history.slice(-42),
+      history: trimmedHistory,
       difficulty,
-      playMode,
-    })
-  }, [difficulty, history, playMode, state])
+      matchKind: activeMatchKind,
+      inSession: active,
+      updatedAt: Date.now(),
+    }
+    writeStorage<PersistedConnect4>(CONNECT4_STORAGE_KEY, payload)
+    if (!online) {
+      if (skipNextCloudSyncRef.current) {
+        skipNextCloudSyncRef.current = false
+        return
+      }
+      syncSessionToCloud(
+        'connect4',
+        active
+          ? {
+              state,
+              history: trimmedHistory,
+              difficulty,
+              matchKind: activeMatchKind,
+              inSession: true,
+            }
+          : null,
+        trimmedHistory.length === 0 || state.gameOver,
+      )
+    }
+  }, [activeMatchKind, difficulty, history, online, state])
 
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)
@@ -163,7 +222,7 @@ export function Connect4Board({
   }, [])
 
   useEffect(() => {
-    if (online || playMode !== 'ai' || state.gameOver || state.turn !== 'Y') return
+    if (online || remoteHydratedRef.current || state.gameOver || state.turn !== 'Y') return
     const worker = workerRef.current
     if (!worker) return
 
@@ -181,7 +240,7 @@ export function Connect4Board({
     return () => {
       window.clearTimeout(timer)
     }
-  }, [difficulty, playMode, state.board, state.gameOver, state.turn])
+  }, [difficulty, state.board, state.gameOver, state.turn])
 
   useEffect(() => {
     if (!state.gameOver || !isRanked || reportedRef.current) return
@@ -209,7 +268,7 @@ export function Connect4Board({
 
   const canHumanDrop = online
     ? canOnlineDrop
-    : !state.gameOver && !isAiThinking && (playMode === 'local' || state.turn === 'R')
+    : !state.gameOver && !isAiThinking && state.turn === 'R'
 
   const handleColumnSelect = useCallback(
     (col: number) => {
@@ -221,6 +280,7 @@ export function Connect4Board({
       }
       const next = applyConnect4Move(state, col)
       if (!next) return
+      remoteHydratedRef.current = false
       playSoundEffect(next.gameOver ? 'gameover' : 'drop')
       setHistory((prev) => [...prev, state])
       setState(next)
@@ -234,13 +294,6 @@ export function Connect4Board({
     setIsAiThinking(false)
     reportedRef.current = false
 
-    if (playMode === 'local') {
-      const previous = history[history.length - 1]
-      setHistory((prev) => prev.slice(0, -1))
-      setState(previous)
-      return
-    }
-
     let targetIdx = history.length - 1
     while (targetIdx > 0 && history[targetIdx].turn !== 'R') {
       targetIdx -= 1
@@ -248,15 +301,26 @@ export function Connect4Board({
     const previous = history[targetIdx]
     setHistory((prev) => prev.slice(0, targetIdx))
     setState(previous)
-  }, [history, playMode])
+  }, [history])
 
   const handleNewGame = useCallback(() => {
     requestIdRef.current += 1
+    remoteHydratedRef.current = false
     setIsAiThinking(false)
     reportedRef.current = false
     setHistory([])
     setState(createInitialConnect4State())
   }, [])
+
+  const handleEndGame = useCallback(() => {
+    endedRef.current = true
+    requestIdRef.current += 1
+    setIsAiThinking(false)
+    reportedRef.current = false
+    removeStorage(CONNECT4_STORAGE_KEY)
+    syncSessionToCloud('connect4', null, true)
+    onBackToHub()
+  }, [onBackToHub])
 
   const statusText = online
     ? getOnlineTabletopStatus(online.game, online.myColor, 'Crimson', 'Gold')
@@ -264,44 +328,39 @@ export function Connect4Board({
     ? state.winner === 'draw'
       ? 'Draw — Board is full!'
       : state.winner === 'R'
-        ? playMode === 'ai'
-          ? 'Four in a row — You win!'
-          : 'Crimson wins!'
-        : playMode === 'ai'
-          ? 'Four in a row — House wins'
-          : 'Gold wins!'
+        ? 'Four in a row — You win!'
+        : 'Four in a row — House wins'
     : isAiThinking
       ? 'House is choosing a column...'
       : state.turn === 'R'
-        ? playMode === 'ai'
-          ? 'Your turn (Crimson)'
-          : 'Crimson to drop'
+        ? 'Your turn (Crimson)'
         : 'Gold to drop'
 
   return (
     <div className="app-shell">
       <header className="app-header">
         <div className="brand">
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
+          <Button
+            variant="ghost"
+            size="icon-sm"
             onClick={onBackToHub}
+            aria-label="Back to Tavern Hub"
+            title="Back to Hub"
           >
-            ← Hub
-          </button>
-          <img
-            src={`${import.meta.env.BASE_URL}favicon.svg`}
-            alt=""
-            width={32}
-            height={32}
-            className="brand-icon"
-          />
+            <ArrowLeft className="h-4 w-4" />
+          </Button>
+          <div
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-primary/30 bg-primary/10 text-primary"
+            aria-hidden="true"
+          >
+            <Grid3X3 className="h-5 w-5" />
+          </div>
           <div>
             <h1>Connect Four</h1>
             <p className="subtitle">
               {online
                 ? `${online.game.whiteName} vs. ${online.game.blackName ?? 'Waiting...'}`
-                : `Scales & Squares · ${playMode === 'ai' ? `vs. House (${difficulty})` : 'Pass & Play'}`}
+                : `vs. House · ${difficulty}`}
             </p>
           </div>
         </div>
@@ -309,46 +368,32 @@ export function Connect4Board({
         <div className="header-badges">
           {online ? (
             <>
-              <span className="pill pill-ok">
-                {online.myRole === 'spectator'
-                  ? 'Spectating'
-                  : online.game.isRated
-                    ? 'Rated PvP'
-                    : 'Room PvP'}
-              </span>
+              {online.myRole === 'spectator' && (
+                <Badge variant="secondary">Spectating</Badge>
+              )}
               {online.game.roomCode && (
-                <button
-                  type="button"
-                  className="btn btn-accent btn-sm"
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={online.onShareRoom}
                 >
-                  Share Room
-                </button>
+                  <Share2 className="h-3.5 w-3.5" />
+                  Share
+                </Button>
               )}
             </>
           ) : (
-            <span className={`pill ${isRanked ? 'pill-ok' : 'pill-offline'}`}>
-              {playMode === 'local'
-                ? '2P Local'
-                : isRanked
-                  ? 'Ranked'
-                  : 'Practice'}
-            </span>
+            isRanked && <Badge variant="default">Ranked</Badge>
           )}
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={onOpenTutorial}
-          >
-            ? Rules
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
+          <Button
+            variant="ghost"
+            size="icon-sm"
             onClick={onOpenSettings}
+            aria-label="Open Settings"
+            title="Settings"
           >
-            ⚙ Settings
-          </button>
+            <Settings className="h-4 w-4" />
+          </Button>
         </div>
       </header>
 
@@ -436,64 +481,25 @@ export function Connect4Board({
             />
           ) : (
             <div className="controls-bar">
-              <div className="tabletop-selectors">
-                <select
-                  value={playMode}
-                  onChange={(e) => {
-                    setPlayMode(e.target.value as 'ai' | 'local')
-                    handleNewGame()
-                  }}
-                  disabled={isMidGame}
-                  title={
-                    isMidGame
-                      ? 'Start a New Game to change mode'
-                      : undefined
-                  }
-                  aria-label="Play mode"
-                >
-                  <option value="ai">vs. Computer</option>
-                  <option value="local">Pass &amp; Play (2P)</option>
-                </select>
-
-                {playMode === 'ai' && (
-                  <select
-                    value={difficulty}
-                    onChange={(e) =>
-                      setDifficulty(e.target.value as Connect4Difficulty)
-                    }
-                    disabled={isAiThinking || isMidGame}
-                    title={
-                      isMidGame
-                        ? 'Start a New Game to change difficulty'
-                        : undefined
-                    }
-                    aria-label="Connect Four difficulty"
-                  >
-                    <option value="easy">Easy</option>
-                    <option value="medium">Medium</option>
-                    <option value="hard">Hard</option>
-                  </select>
-                )}
-              </div>
-
               <div className="action-buttons">
                 {!isRanked && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
+                  <Button
+                    variant="secondary"
                     onClick={handleUndo}
                     disabled={history.length === 0}
                   >
+                    <Undo2 className="h-4 w-4" />
                     Undo
-                  </button>
+                  </Button>
                 )}
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleNewGame}
-                >
+                <Button onClick={handleNewGame}>
+                  <RotateCcw className="h-4 w-4" />
                   New Game
-                </button>
+                </Button>
+                <Button variant="destructive" onClick={handleEndGame}>
+                  <Flag className="h-4 w-4" />
+                  End Game
+                </Button>
               </div>
             </div>
           )}

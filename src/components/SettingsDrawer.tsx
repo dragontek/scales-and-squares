@@ -1,5 +1,18 @@
 import { useEffect, useRef } from 'react'
 import {
+  BookOpen,
+  Brain,
+  Download,
+  SlidersHorizontal,
+  Square,
+  Volume2,
+  X,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Select } from '@/components/ui/select'
+import { Separator } from '@/components/ui/separator'
+import { Switch } from '@/components/ui/switch'
+import {
   COACH_MODELS,
   type CoachEngineMode,
   type CoachStatus,
@@ -7,6 +20,7 @@ import {
 import {
   KOKORO_VOICES,
   type KokoroVoiceId,
+  type SystemVoiceOption,
   type TTSEngine,
   type TTSStatus,
 } from '../hooks/useKokoroTTS'
@@ -16,18 +30,12 @@ export interface DifficultyPreset {
   label: string
   skillLevel: number
   depth: number
-  /** Probability (0–1) of playing a softer/human-like slip instead of Stockfish's top choice */
   blunderRate?: number
 }
 
 interface SettingsDrawerProps {
   open: boolean
   onClose: () => void
-  difficulties: DifficultyPreset[]
-  difficultyId: string
-  difficultyLocked: boolean
-  onDifficultyChange: (id: string) => void
-  isEngineThinking: boolean
   showNotation: boolean
   onShowNotationChange: (show: boolean) => void
   soundEffectsEnabled: boolean
@@ -53,8 +61,12 @@ interface SettingsDrawerProps {
   ttsError: string | null
   isSpeaking: boolean
   ttsVoice: KokoroVoiceId
+  systemVoices: SystemVoiceOption[]
+  systemVoiceUri: string
   autoSpeak: boolean
   onTtsVoiceChange: (voice: KokoroVoiceId) => void
+  onSystemVoiceChange: (uri: string) => void
+  onTestVoice: () => void
   onAutoSpeakChange: (enabled: boolean) => void
   onLoadTTS: () => void
   onUnloadTTS: () => void
@@ -62,16 +74,12 @@ interface SettingsDrawerProps {
   canPromptInstall: boolean
   isInstalled: boolean
   onPromptInstall: () => void
+  onOpenRules?: () => void
 }
 
 export function SettingsDrawer({
   open,
   onClose,
-  difficulties,
-  difficultyId,
-  difficultyLocked,
-  onDifficultyChange,
-  isEngineThinking,
   showNotation,
   onShowNotationChange,
   soundEffectsEnabled,
@@ -97,8 +105,12 @@ export function SettingsDrawer({
   ttsError,
   isSpeaking,
   ttsVoice,
+  systemVoices,
+  systemVoiceUri,
   autoSpeak,
   onTtsVoiceChange,
+  onSystemVoiceChange,
+  onTestVoice,
   onAutoSpeakChange,
   onLoadTTS,
   onUnloadTTS,
@@ -106,6 +118,7 @@ export function SettingsDrawer({
   canPromptInstall,
   isInstalled,
   onPromptInstall,
+  onOpenRules,
 }: SettingsDrawerProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const scrollerRef = useRef<HTMLDivElement | null>(null)
@@ -117,8 +130,6 @@ export function SettingsDrawer({
     onCloseRef.current = onClose
   }, [onClose])
 
-  // Track sheet visibility via IntersectionObserver so swipe, backdrop click,
-  // Escape, and Close button all converge cleanly after the slide-out finishes.
   useEffect(() => {
     const dialog = dialogRef.current
     const scroller = scrollerRef.current
@@ -168,7 +179,6 @@ export function SettingsDrawer({
     }
   }, [])
 
-  // Open / close synchronization with React `open` prop
   useEffect(() => {
     const dialog = dialogRef.current
     const scroller = scrollerRef.current
@@ -183,7 +193,6 @@ export function SettingsDrawer({
         dialog.showModal()
 
         const animateOpen = async () => {
-          // Ensure initial scroll position starts at 0 (closed spacer on left)
           scroller.scrollTo({ left: 0, behavior: 'instant' })
           await new Promise<void>((resolve) =>
             requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
@@ -237,123 +246,122 @@ export function SettingsDrawer({
     >
       <div ref={scrollerRef} className="drawer-scroller">
         <aside ref={sheetRef} className="drawer-sheet">
-          <div className="drawer-header">
-            <h2 id="settings-drawer-title">Settings</h2>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
+          <div className="flex items-center justify-between border-b border-border px-5 py-4">
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal className="h-4 w-4 text-primary" />
+              <h1
+                id="settings-drawer-title"
+                className="font-serif text-lg font-semibold text-foreground"
+              >
+                Settings
+              </h1>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon-sm"
               onClick={requestAnimatedClose}
               aria-label="Close settings"
               autoFocus
             >
-              ✕
-            </button>
+              <X className="h-4 w-4" />
+            </Button>
           </div>
 
-          <div className="drawer-body">
-            <section className="drawer-section">
-              <h3>Board &amp; Audio</h3>
+          <div className="flex flex-col gap-5 overflow-y-auto p-5">
+            {/* Board & Audio */}
+            <section className="flex flex-col gap-3.5">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-primary">
+                Board &amp; Audio
+              </h2>
 
-              <label className="drawer-field">
-                <span>Chess Difficulty</span>
-                <select
-                  value={difficultyId}
-                  onChange={(e) => onDifficultyChange(e.target.value)}
-                  disabled={isEngineThinking || difficultyLocked}
-                >
-                  {difficulties.map((preset) => (
-                    <option key={preset.id} value={preset.id}>
-                      {preset.label}
-                    </option>
-                  ))}
-                </select>
-                {difficultyLocked && (
-                  <small className="panel-meta">
-                    Locked during an active game. Start a New Game to change.
-                  </small>
-                )}
-              </label>
-
-              <label className="drawer-toggle">
-                <span>Show board coordinates</span>
-                <input
-                  type="checkbox"
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-foreground">
+                  Show board coordinates
+                </span>
+                <Switch
                   checked={showNotation}
-                  onChange={(e) => onShowNotationChange(e.target.checked)}
+                  onCheckedChange={onShowNotationChange}
+                  aria-label="Show board coordinates"
                 />
-              </label>
+              </div>
 
-              <label className="drawer-toggle">
-                <span>Move sound effects</span>
-                <input
-                  type="checkbox"
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-foreground">
+                  Move sound effects
+                </span>
+                <Switch
                   checked={soundEffectsEnabled}
-                  onChange={(e) => onSoundEffectsChange(e.target.checked)}
+                  onCheckedChange={onSoundEffectsChange}
+                  aria-label="Move sound effects"
                 />
-              </label>
+              </div>
 
               {canPromptInstall && !isInstalled && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={onPromptInstall}
-                >
+                <Button onClick={onPromptInstall} className="w-full">
+                  <Download className="h-4 w-4" />
                   Install Scales &amp; Squares
-                </button>
+                </Button>
               )}
             </section>
 
-            <section className="drawer-section">
-              <div className="drawer-section-header">
+            <Separator />
+
+            {/* AI Coach Engine */}
+            <section className="flex flex-col gap-3">
+              <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h3>AI Coach Engine</h3>
-                  <p className="panel-meta">
+                  <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-primary">
+                    <Brain className="h-3.5 w-3.5" />
+                    AI Coach Engine
+                  </h2>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     {coachEngineMode === 'online'
-                      ? 'Online Cloud Coach (via Appwrite)'
+                      ? 'Online Cloud Coach (via Server)'
                       : 'On-device WebGPU commentary'}
                   </p>
                 </div>
 
                 {coachEngineMode === 'local' &&
                   (coachStatus === 'ready' ? (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={onUnloadCoach}
-                    >
+                    <Button variant="ghost" size="xs" onClick={onUnloadCoach}>
                       Unload
-                    </button>
+                    </Button>
                   ) : (
-                    <button
-                      type="button"
-                      className="btn btn-accent btn-sm"
+                    <Button
+                      variant="secondary"
+                      size="xs"
                       onClick={onLoadCoach}
                       disabled={coachStatus === 'loading'}
                     >
-                      {coachStatus === 'loading' ? 'Loading...' : 'Load LLM'}
-                    </button>
+                      {coachStatus === 'loading' ? 'Loading...' : 'Load Model'}
+                    </Button>
                   ))}
               </div>
 
-              <label className="drawer-field">
-                <span>Coach Provider</span>
-                <select
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Coach Engine
+                </span>
+                <Select
                   value={coachEngineMode}
                   onChange={(e) =>
                     onCoachEngineModeChange(e.target.value as CoachEngineMode)
                   }
                 >
-                  <option value="local">Local On-Device (WebLLM / Stockfish)</option>
+                  <option value="local">Local WebGPU AI (Offline)</option>
                   <option value="online" disabled={!effectiveOnline}>
-                    Online AI Engine (requires Online Mode)
+                    Online Cloud AI
+                    {effectiveOnline ? '' : ' (Sign in for Online Mode)'}
                   </option>
-                </select>
+                </Select>
               </label>
 
               {coachEngineMode === 'local' && (
-                <label className="drawer-field">
-                  <span>Local Model</span>
-                  <select
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Local Model
+                  </span>
+                  <Select
                     value={coachModelId}
                     onChange={(e) => onCoachModelChange(e.target.value)}
                     disabled={
@@ -365,12 +373,12 @@ export function SettingsDrawer({
                         {m.label}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
               )}
 
               {coachStatus === 'idle' && (
-                <p className="coach-hint">
+                <p className="text-xs leading-relaxed text-muted-foreground">
                   Stockfish move grades always run locally. Load a WebGPU LLM
                   for natural-language coaching grounded in Stockfish&apos;s
                   evaluation.
@@ -396,11 +404,17 @@ export function SettingsDrawer({
               )}
             </section>
 
-            <section className="drawer-section">
-              <div className="drawer-section-header">
+            <Separator />
+
+            {/* Coach Voice */}
+            <section className="flex flex-col gap-3">
+              <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h3>Coach Voice</h3>
-                  <p className="panel-meta">
+                  <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-primary">
+                    <Volume2 className="h-3.5 w-3.5" />
+                    Coach Voice
+                  </h2>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     {ttsEngine === 'kokoro'
                       ? `Kokoro Neural UK (${kokoroDtype === 'q4' ? '~45 MB' : '~86 MB'})`
                       : 'Instant UK System Voice (0 MB)'}
@@ -408,19 +422,18 @@ export function SettingsDrawer({
                 </div>
 
                 {isSpeaking && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={onStopSpeaking}
-                  >
+                  <Button variant="secondary" size="xs" onClick={onStopSpeaking}>
+                    <Square className="h-3 w-3" />
                     Stop
-                  </button>
+                  </Button>
                 )}
               </div>
 
-              <label className="drawer-field">
-                <span>Voice Engine</span>
-                <select
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Voice Engine
+                </span>
+                <Select
                   value={ttsEngine}
                   onChange={(e) =>
                     onTtsEngineChange(e.target.value as TTSEngine)
@@ -428,32 +441,30 @@ export function SettingsDrawer({
                 >
                   <option value="system">Instant UK System Voice (0 MB)</option>
                   <option value="kokoro">
-                    Kokoro Neural UK ({kokoroDtype === 'q4' ? '~45 MB q4' : '~86 MB q8'})
+                    Kokoro Neural UK (
+                    {kokoroDtype === 'q4' ? '~45 MB q4' : '~86 MB q8'})
                   </option>
-                </select>
+                </Select>
               </label>
 
               {ttsEngine === 'kokoro' && (
-                <div className="tts-actions">
+                <div className="flex gap-2">
                   {ttsStatus === 'ready' ? (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={onUnloadTTS}
-                    >
+                    <Button variant="ghost" size="sm" onClick={onUnloadTTS}>
                       Unload Kokoro
-                    </button>
+                    </Button>
                   ) : (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
+                    <Button
+                      variant="secondary"
+                      size="sm"
                       onClick={onLoadTTS}
                       disabled={ttsStatus === 'loading'}
                     >
+                      <Download className="h-3.5 w-3.5" />
                       {ttsStatus === 'loading'
                         ? 'Loading Kokoro...'
                         : 'Download Kokoro Voice'}
-                    </button>
+                    </Button>
                   )}
                 </div>
               )}
@@ -474,33 +485,103 @@ export function SettingsDrawer({
                 </div>
               )}
 
-              {ttsEngine === 'kokoro' && ttsStatus === 'ready' && (
-                <label className="drawer-field">
-                  <span>Kokoro Voice</span>
-                  <select
-                    value={ttsVoice}
-                    onChange={(e) =>
-                      onTtsVoiceChange(e.target.value as KokoroVoiceId)
-                    }
-                  >
-                    {KOKORO_VOICES.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+              {ttsEngine === 'system' && (
+                <>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      System Voice
+                    </span>
+                    <Select
+                      value={systemVoiceUri}
+                      onChange={(e) => onSystemVoiceChange(e.target.value)}
+                    >
+                      <option value="">Auto (Best UK Voice)</option>
+                      {systemVoices.some((v) => v.isUK) && (
+                        <optgroup label="British English (UK)">
+                          {systemVoices
+                            .filter((v) => v.isUK)
+                            .map((v) => (
+                              <option key={v.uri} value={v.uri}>
+                                {v.name}
+                              </option>
+                            ))}
+                        </optgroup>
+                      )}
+                      {systemVoices.some((v) => !v.isUK) && (
+                        <optgroup label="Other English Voices">
+                          {systemVoices
+                            .filter((v) => !v.isUK)
+                            .map((v) => (
+                              <option key={v.uri} value={v.uri}>
+                                {v.name} ({v.lang})
+                              </option>
+                            ))}
+                        </optgroup>
+                      )}
+                    </Select>
+                  </label>
+                  <div>
+                    <Button variant="secondary" size="sm" onClick={onTestVoice}>
+                      <Volume2 className="h-3.5 w-3.5" />
+                      Test Voice
+                    </Button>
+                  </div>
+                </>
               )}
 
-              <label className="drawer-toggle">
-                <span>Auto-speak coach comments</span>
-                <input
-                  type="checkbox"
+              {ttsEngine === 'kokoro' && ttsStatus === 'ready' && (
+                <>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Kokoro Voice
+                    </span>
+                    <Select
+                      value={ttsVoice}
+                      onChange={(e) =>
+                        onTtsVoiceChange(e.target.value as KokoroVoiceId)
+                      }
+                    >
+                      {KOKORO_VOICES.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                  <div>
+                    <Button variant="secondary" size="sm" onClick={onTestVoice}>
+                      <Volume2 className="h-3.5 w-3.5" />
+                      Test Voice
+                    </Button>
+                  </div>
+                </>
+              )}
+
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-foreground">
+                  Auto-speak coach comments
+                </span>
+                <Switch
                   checked={autoSpeak}
-                  onChange={(e) => onAutoSpeakChange(e.target.checked)}
+                  onCheckedChange={onAutoSpeakChange}
+                  aria-label="Auto-speak coach comments"
                 />
-              </label>
+              </div>
             </section>
+
+            {onOpenRules && (
+              <>
+                <Separator />
+                <Button
+                  variant="secondary"
+                  className="w-full"
+                  onClick={onOpenRules}
+                >
+                  <BookOpen className="h-4 w-4 text-primary" />
+                  How to Play / Game Rules
+                </Button>
+              </>
+            )}
           </div>
         </aside>
       </div>

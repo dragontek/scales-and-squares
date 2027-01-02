@@ -2,6 +2,7 @@
 FROM --platform=$BUILDPLATFORM node:26-alpine AS web-builder
 WORKDIR /app
 COPY package.json package-lock.json ./
+ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip
 RUN npm ci
 COPY index.html tsconfig*.json vite.config.ts ./
 COPY public ./public
@@ -21,7 +22,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w" -o /out/scales-and-squares .
 
 # Stage 3: Minimal production runtime (target architecture)
-FROM alpine:3.21
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /pb
 COPY --from=go-builder /out/scales-and-squares /pb/scales-and-squares

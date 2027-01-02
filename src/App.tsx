@@ -1,4 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowLeft,
+  Crown,
+  Flag,
+  QrCode,
+  RotateCcw,
+  Settings,
+  Share2,
+  Undo2,
+  Volume2,
+} from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Chess, type Color, type Move, type Square } from 'chess.js'
 import {
   Chessboard,
@@ -15,7 +28,13 @@ import {
   readSavedOnlineGame,
   useMultiplayerGame,
 } from './hooks/useMultiplayerGame'
-import { readStorage, writeStorage } from './lib/storage'
+import { readStorage, removeStorage, writeStorage } from './lib/storage'
+import {
+  pullCloudSessionsIntoLocal,
+  subscribeCloudSessions,
+  syncSessionToCloud,
+  type CloudGameKey,
+} from './lib/cloudSessions'
 import {
   isSoundEffectsEnabled,
   playSoundEffect,
@@ -29,10 +48,10 @@ import {
   type SoloMatchKind,
   StartScreen,
   type TabletopDifficulty,
-  type TabletopPlayMode,
 } from './components/StartScreen'
 import { ShareRoomModal } from './components/ShareRoomModal'
 import { HowToPlayModal } from './components/HowToPlayModal'
+import { ProfileModal } from './components/ProfileModal'
 import { ReversiBoard } from './games/reversi/Board'
 import { Connect4Board } from './games/connect4/Board'
 import { CheckersBoard } from './games/checkers/Board'
@@ -107,10 +126,42 @@ interface GameSnapshot {
   isDraw: boolean
 }
 
+const PENDING_ROOM_STORAGE_KEY = 'ss-pending-room-v1'
+
 function getInitialRoomCode(): string {
   if (typeof window === 'undefined') return ''
-  const params = new URLSearchParams(window.location.search)
-  return (params.get('room') ?? '').trim().toUpperCase().slice(0, 8)
+  try {
+    const params = new URLSearchParams(window.location.search)
+    const fromUrl = (params.get('room') ?? '').trim().toUpperCase().slice(0, 8)
+    if (fromUrl) {
+      sessionStorage.setItem(PENDING_ROOM_STORAGE_KEY, fromUrl)
+      return fromUrl
+    }
+    return (sessionStorage.getItem(PENDING_ROOM_STORAGE_KEY) ?? '')
+      .trim()
+      .toUpperCase()
+      .slice(0, 8)
+  } catch {
+    return ''
+  }
+}
+
+function clearPendingRoomStorage(): void {
+  if (typeof window === 'undefined') return
+  try {
+    sessionStorage.removeItem(PENDING_ROOM_STORAGE_KEY)
+    const url = new URL(window.location.href)
+    if (url.searchParams.has('room')) {
+      url.searchParams.delete('room')
+      window.history.replaceState(
+        window.history.state,
+        '',
+        url.pathname + url.search + url.hash,
+      )
+    }
+  } catch {
+    // Ignore storage/history errors
+  }
 }
 
 function findKingSquare(game: Chess, color: Color): Square | null {
@@ -223,7 +274,14 @@ function getPvpGameStatus(
     }
   }
   if (game.status === 'abandoned') {
-    return { tone: 'draw', text: 'Room closed', isGameOver: true }
+    return {
+      tone: 'draw',
+      text:
+        game.endReason === 'aborted'
+          ? 'Game aborted (too few moves — unrated)'
+          : 'Room closed',
+      isGameOver: true,
+    }
   }
   if (game.status === 'completed') {
     if (game.winner === 'draw') {
@@ -287,25 +345,29 @@ interface PersistedAppState {
   soloMatchKind: SoloMatchKind
   activeChessMatchKind: SoloMatchKind
   tabletopDifficulty: TabletopDifficulty
-  tabletopPlayMode: TabletopPlayMode
   showNotation: boolean
 }
 
 function hasSavedBoardHistory(storageKey: string): boolean {
-  const saved = readStorage<{ history?: unknown[]; state?: { gameOver?: boolean } } | null>(
-    storageKey,
-    null,
-  )
+  const saved = readStorage<{
+    history?: unknown[]
+    inSession?: boolean
+    state?: { gameOver?: boolean }
+  } | null>(storageKey, null)
   return Boolean(
     saved &&
-      Array.isArray(saved.history) &&
-      saved.history.length > 0 &&
-      !saved.state?.gameOver,
+      !saved.state?.gameOver &&
+      (saved.inSession ||
+        (Array.isArray(saved.history) && saved.history.length > 0)),
   )
 }
 
 interface PersistedChessAi {
   moves: string[]
+  difficultyId?: string
+  matchKind?: SoloMatchKind
+  inSession?: boolean
+  updatedAt?: number
 }
 
 function loadSavedChessGame(): Chess {
@@ -337,22 +399,33 @@ function App() {
   const gameSessionRef = useRef(0)
   const preMoveEvalRef = useRef<EngineEvaluation | null>(null)
   const restoredOnlineRef = useRef(false)
+  const historyDepthRef = useRef(0)
+  const fromPopStateRef = useRef(false)
 
-  const [initialRoomCode] = useState(getInitialRoomCode)
-  const initialScreen: 'start' | HubGameId = savedOnlineRef
-    ? 'chess'
+  const [pendingRoomCode, setPendingRoomCode] = useState(getInitialRoomCode)
+  const autoJoiningRoomRef = useRef<string | null>(null)
+  const shouldRestoreOnlineRoom = Boolean(
+    !pendingRoomCode &&
+      savedOnlineRef &&
+      savedAppState?.screen &&
+      savedAppState.screen !== 'start' &&
+      savedAppState.gameMode === 'pvp',
+  )
+  const initialScreen: 'start' | HubGameId = pendingRoomCode
+    ? 'start'
     : (savedAppState?.screen ?? 'start')
   const [showSplash, setShowSplash] = useState(
-    () => initialScreen === 'start' && !initialRoomCode,
+    () => initialScreen === 'start' && !pendingRoomCode,
   )
   const [selectedGame, setSelectedGame] = useState<HubGameId>(
-    () => savedOnlineRef ? 'chess' : (savedAppState?.selectedGame ?? 'chess'),
+    () => savedAppState?.selectedGame ?? 'chess',
   )
   const [screen, setScreen] = useState<'start' | HubGameId>(initialScreen)
   const [gameMode, setGameMode] = useState<'ai' | 'pvp'>(() =>
-    savedOnlineRef ? 'pvp' : (savedAppState?.gameMode ?? 'ai'),
+    shouldRestoreOnlineRoom ? 'pvp' : (savedAppState?.gameMode ?? 'ai'),
   )
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [tutorialOpen, setTutorialOpen] = useState(false)
   const [tutorialGame, setTutorialGame] = useState<HubGameId>('chess')
@@ -381,7 +454,7 @@ function App() {
     () => savedAppState?.difficultyId ?? 'casual',
   )
   const [soloMatchKind, setSoloMatchKind] = useState<SoloMatchKind>(
-    () => savedAppState?.soloMatchKind ?? 'ranked',
+    () => savedAppState?.soloMatchKind ?? 'practice',
   )
   const [activeChessMatchKind, setActiveChessMatchKind] =
     useState<SoloMatchKind>(
@@ -391,18 +464,25 @@ function App() {
     useState<TabletopDifficulty>(
       () => savedAppState?.tabletopDifficulty ?? 'medium',
     )
-  const [tabletopPlayMode, setTabletopPlayMode] = useState<TabletopPlayMode>(
-    () => savedAppState?.tabletopPlayMode ?? 'ai',
-  )
   const [tabletopLaunchConfig, setTabletopLaunchConfig] = useState<{
     game: Exclude<HubGameId, 'chess'>
     difficulty: TabletopDifficulty
-    playMode: TabletopPlayMode
     matchKind: SoloMatchKind
     startNew: boolean
     nonce: number
   } | null>(null)
   const [evalLabel, setEvalLabel] = useState<string>('0.0')
+  const [chessInSession, setChessInSession] = useState<boolean>(() => {
+    const saved = readStorage<PersistedChessAi | null>(
+      CHESS_AI_STORAGE_KEY,
+      null,
+    )
+    return Boolean(
+      !initialChess.isGameOver() &&
+        (saved?.inSession || (saved?.moves?.length ?? 0) > 0),
+    )
+  })
+  const [cloudSyncTick, setCloudSyncTick] = useState(0)
   const [networkOnline, setNetworkOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   )
@@ -417,7 +497,6 @@ function App() {
       soloMatchKind,
       activeChessMatchKind,
       tabletopDifficulty,
-      tabletopPlayMode,
       showNotation,
     })
   }, [
@@ -429,8 +508,65 @@ function App() {
     showNotation,
     soloMatchKind,
     tabletopDifficulty,
-    tabletopPlayMode,
   ])
+
+  // Sync in-app screen transitions with browser history so Back button & mobile swipe-back work
+  useEffect(() => {
+    const validScreens = new Set(['start', 'chess', 'reversi', 'connect4', 'checkers'])
+    const baseUrl = window.location.pathname + window.location.search
+    if (!window.history.state || !validScreens.has(window.history.state.screen)) {
+      window.history.replaceState(
+        { screen: initialScreen },
+        '',
+        initialScreen === 'start' ? baseUrl : `${baseUrl}#${initialScreen}`,
+      )
+    }
+
+    const handlePopState = (event: PopStateEvent) => {
+      const next = event.state?.screen
+      const target: 'start' | HubGameId = validScreens.has(next)
+        ? (next as 'start' | HubGameId)
+        : 'start'
+      fromPopStateRef.current = true
+      if (target === 'start' && historyDepthRef.current > 0) {
+        historyDepthRef.current -= 1
+      }
+      setScreen(target)
+    }
+
+    window.addEventListener('popstate', handlePopState)
+    return () => {
+      window.removeEventListener('popstate', handlePopState)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    if (fromPopStateRef.current) {
+      fromPopStateRef.current = false
+      return
+    }
+    const baseUrl = window.location.pathname + window.location.search
+    const currentHistoryScreen = window.history.state?.screen
+    if (screen !== 'start' && currentHistoryScreen !== screen) {
+      window.history.pushState({ screen }, '', `${baseUrl}#${screen}`)
+      historyDepthRef.current += 1
+    } else if (screen === 'start' && currentHistoryScreen !== 'start') {
+      window.history.replaceState({ screen: 'start' }, '', baseUrl)
+    }
+  }, [screen])
+
+  const handleBackToHub = useCallback(() => {
+    setCloudSyncTick((t) => t + 1)
+    if (
+      historyDepthRef.current > 0 &&
+      window.history.state?.screen === screen
+    ) {
+      window.history.back()
+      return
+    }
+    setScreen('start')
+  }, [screen])
 
   const difficulty = useMemo(
     () => DIFFICULTIES.find((d) => d.id === difficultyId) ?? DIFFICULTIES[1],
@@ -477,6 +613,9 @@ function App() {
     engine: ttsEngine,
     setEngine: setTtsEngine,
     kokoroDtype,
+    systemVoices,
+    systemVoiceUri,
+    setSystemVoiceUri,
     status: ttsStatus,
     progress: ttsProgress,
     progressText: ttsProgressText,
@@ -500,17 +639,26 @@ function App() {
     isSignedIn,
     displayName,
     setDisplayName,
+    profile,
     isAuthenticating,
     authError,
-    isConfigured: isAppwriteConfigured,
+    clearAuthError,
+    isConfigured: isBackendConfigured,
+    linkedAccounts,
+    availableProviders,
+    isLoadingSocial,
+    refreshSocialAccounts,
     signInWithEmail,
     signUpWithEmail,
     signInWithOAuth,
+    updateDisplayName,
+    linkOAuthProvider,
+    unlinkOAuthProvider,
     ensureSignedIn,
     signOut,
   } = useAuth(networkOnline)
 
-  const effectiveOnline = networkOnline && isAppwriteConfigured && isSignedIn
+  const effectiveOnline = networkOnline && isBackendConfigured && isSignedIn
   const isChessRanked =
     gameMode === 'ai' && activeChessMatchKind === 'ranked' && effectiveOnline
 
@@ -546,13 +694,14 @@ function App() {
     leaveOnlineGame,
   } = useMultiplayerGame(userId, handleMatchFound)
 
-  // Automatically restore an active online room after page refresh / PWA reload
+  // Restore an active online room only if the user refreshed while inside that game
   useEffect(() => {
     if (
       restoredOnlineRef.current ||
+      !shouldRestoreOnlineRoom ||
       !savedOnlineRef ||
       !effectiveOnline ||
-      !isAppwriteConfigured
+      !isBackendConfigured
     ) {
       return
     }
@@ -584,9 +733,10 @@ function App() {
   }, [
     effectiveOnline,
     ensureSignedIn,
-    isAppwriteConfigured,
+    isBackendConfigured,
     restoreGame,
     savedOnlineRef,
+    shouldRestoreOnlineRoom,
     userId,
   ])
 
@@ -601,13 +751,103 @@ function App() {
     }
   }, [])
 
-  const syncFromGame = useCallback(() => {
-    const game = gameRef.current!
-    setSnapshot(createSnapshot(game))
-    writeStorage<PersistedChessAi>(CHESS_AI_STORAGE_KEY, {
-      moves: game.history(),
-    })
-  }, [])
+  const syncFromGame = useCallback(
+    (options?: {
+      skipCloudSync?: boolean
+      inSession?: boolean
+      immediate?: boolean
+      matchKindOverride?: SoloMatchKind
+    }) => {
+      const game = gameRef.current!
+      const nextSnap = createSnapshot(game)
+      setSnapshot(nextSnap)
+      const moves = game.history()
+      const nextInSession =
+        options?.inSession !== undefined
+          ? options.inSession
+          : !game.isGameOver() && (chessInSession || moves.length > 0)
+      setChessInSession(nextInSession)
+      const effectiveMatchKind =
+        options?.matchKindOverride ?? activeChessMatchKind
+      const now = Date.now()
+      const payload: PersistedChessAi = {
+        moves,
+        difficultyId,
+        matchKind: effectiveMatchKind,
+        inSession: nextInSession,
+        updatedAt: now,
+      }
+      writeStorage<PersistedChessAi>(CHESS_AI_STORAGE_KEY, payload)
+      if (!options?.skipCloudSync) {
+        const active = nextInSession && !game.isGameOver()
+        syncSessionToCloud(
+          'chess',
+          active
+            ? {
+                moves,
+                difficultyId,
+                matchKind: effectiveMatchKind,
+                inSession: true,
+              }
+            : null,
+          Boolean(options?.immediate) || !active,
+        )
+      }
+    },
+    [activeChessMatchKind, chessInSession, difficultyId],
+  )
+
+  // Pull & subscribe to real-time cross-device solo sessions on the user's PocketBase profile
+  useEffect(() => {
+    if (!effectiveOnline || !userId) return
+    let cancelled = false
+
+    const applyCloudUpdates = (updated: CloudGameKey[]) => {
+      if (cancelled || updated.length === 0) return
+
+      if (updated.includes('chess') && gameMode === 'ai') {
+        const saved = readStorage<PersistedChessAi | null>(
+          CHESS_AI_STORAGE_KEY,
+          null,
+        )
+        gameRef.current = loadSavedChessGame()
+        if (saved?.difficultyId) {
+          setDifficultyId(saved.difficultyId)
+        }
+        if (saved?.matchKind) {
+          setActiveChessMatchKind(saved.matchKind)
+        }
+        setChessInSession(
+          Boolean(
+            !gameRef.current.isGameOver() &&
+              (saved?.inSession || (saved?.moves?.length ?? 0) > 0),
+          ),
+        )
+        setSnapshot(createSnapshot(gameRef.current))
+      }
+      setCloudSyncTick((t) => t + 1)
+    }
+
+    const syncFromCloud = async () => {
+      const updated = await pullCloudSessionsIntoLocal()
+      applyCloudUpdates(updated)
+    }
+
+    void syncFromCloud()
+    const unsubscribe = subscribeCloudSessions(userId, applyCloudUpdates)
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void syncFromCloud()
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => {
+      cancelled = true
+      unsubscribe()
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [effectiveOnline, gameMode, userId])
 
   const clearSelection = useCallback(() => {
     setSelectedSquare(null)
@@ -815,7 +1055,7 @@ function App() {
     ],
   )
 
-  // Compute PvP board state derived from the Realtime Appwrite document
+  // Compute PvP board state derived from the Realtime PocketBase record
   const pvpDerived = useMemo(() => {
     if (!onlineGame) return null
     const chess = new Chess()
@@ -1058,7 +1298,7 @@ function App() {
     setEvalLabel('0.0')
     clearSelection()
     clearComments()
-    syncFromGame()
+    syncFromGame({ inSession: true, immediate: true })
     if (isEngineReady) {
       void primePreMoveEval(gameRef.current.fen(), session)
     }
@@ -1074,28 +1314,89 @@ function App() {
 
   const handleStartNewAiGame = useCallback(() => {
     leaveOnlineGame()
+    const nextKind: SoloMatchKind = effectiveOnline ? soloMatchKind : 'practice'
     setSelectedGame('chess')
     setGameMode('ai')
-    setActiveChessMatchKind(effectiveOnline ? soloMatchKind : 'practice')
-    handleNewGame()
+    setActiveChessMatchKind(nextKind)
+    const session = ++gameSessionRef.current
+    recordedAiSessionRef.current = -1
+    preMoveEvalRef.current = null
+    stopThinking()
+    stopSpeaking()
+    gameRef.current.reset()
+    setEvalLabel('0.0')
+    clearSelection()
+    clearComments()
+    syncFromGame({
+      inSession: true,
+      immediate: true,
+      matchKindOverride: nextKind,
+    })
+    if (isEngineReady) {
+      void primePreMoveEval(gameRef.current.fen(), session)
+    }
     setScreen('chess')
-  }, [effectiveOnline, handleNewGame, leaveOnlineGame, soloMatchKind])
+  }, [
+    clearComments,
+    clearSelection,
+    effectiveOnline,
+    isEngineReady,
+    leaveOnlineGame,
+    primePreMoveEval,
+    soloMatchKind,
+    stopSpeaking,
+    stopThinking,
+    syncFromGame,
+  ])
+
+  const handleEndChessGame = useCallback(() => {
+    gameSessionRef.current += 1
+    recordedAiSessionRef.current = -1
+    preMoveEvalRef.current = null
+    stopThinking()
+    stopSpeaking()
+    gameRef.current.reset()
+    setEvalLabel('0.0')
+    clearSelection()
+    clearComments()
+    setChessInSession(false)
+    setSnapshot(createSnapshot(gameRef.current))
+    removeStorage(CHESS_AI_STORAGE_KEY)
+    syncSessionToCloud('chess', null, true)
+    handleBackToHub()
+  }, [
+    clearComments,
+    clearSelection,
+    handleBackToHub,
+    stopSpeaking,
+    stopThinking,
+  ])
 
   const handleLaunchTabletopGame = useCallback(
     (
       game: Exclude<HubGameId, 'chess'>,
       options: {
         difficulty: TabletopDifficulty
-        playMode: TabletopPlayMode
         matchKind: SoloMatchKind
         startNew: boolean
       },
     ) => {
+      // If resuming an active online PvP match for this game, jump right back into it
+      if (
+        !options.startNew &&
+        onlineGame &&
+        onlineGame.gameType === game &&
+        (onlineGame.status === 'active' || onlineGame.status === 'waiting')
+      ) {
+        setSelectedGame(game)
+        setGameMode('pvp')
+        setScreen(game)
+        return
+      }
       leaveOnlineGame()
       setGameMode('ai')
       setSelectedGame(game)
       setTabletopDifficulty(options.difficulty)
-      setTabletopPlayMode(options.playMode)
       setTabletopLaunchConfig({
         game,
         ...options,
@@ -1103,7 +1404,7 @@ function App() {
       })
       setScreen(game)
     },
-    [],
+    [leaveOnlineGame, onlineGame],
   )
 
   const handleTabletopAiComplete = useCallback(
@@ -1154,6 +1455,36 @@ function App() {
     },
     [clearSelection, ensureSignedIn, joinRoom],
   )
+
+  const handleDismissPendingRoom = useCallback(() => {
+    autoJoiningRoomRef.current = null
+    setPendingRoomCode('')
+    clearPendingRoomStorage()
+  }, [])
+
+  // Deep-link auto-join: as soon as the user is signed in, take them directly into the invited room
+  useEffect(() => {
+    if (
+      !pendingRoomCode ||
+      !effectiveOnline ||
+      !userId ||
+      isAuthenticating ||
+      autoJoiningRoomRef.current === pendingRoomCode
+    ) {
+      return
+    }
+    const targetCode = pendingRoomCode
+    autoJoiningRoomRef.current = targetCode
+    clearPendingRoomStorage()
+    setPendingRoomCode('')
+    void handleJoinRoom(targetCode)
+  }, [
+    effectiveOnline,
+    handleJoinRoom,
+    isAuthenticating,
+    pendingRoomCode,
+    userId,
+  ])
 
   const handleReopenRoom = useCallback(
     async (entry: RecentRoomEntry) => {
@@ -1308,22 +1639,34 @@ function App() {
     ],
   )
 
+  const activeOnlineGameType =
+    onlineGame &&
+    (onlineGame.status === 'active' || onlineGame.status === 'waiting')
+      ? (onlineGame.gameType ?? 'chess')
+      : null
+
   const hasActiveGame =
-    (gameMode === 'ai' && snapshot.history.length > 0 && !status.isGameOver) ||
-    (gameMode === 'pvp' &&
-      Boolean(
-        onlineGame &&
-          (onlineGame.status === 'active' || onlineGame.status === 'waiting'),
-      ))
+    (gameMode === 'ai' &&
+      (chessInSession || snapshot.history.length > 0) &&
+      !status.isGameOver) ||
+    activeOnlineGameType === 'chess'
 
-  const chessDifficultyLocked =
-    gameMode === 'ai' && snapshot.history.length > 0 && !status.isGameOver
-
-  const hasSavedTabletopGame = {
-    reversi: hasSavedBoardHistory('ss-reversi-state-v1'),
-    connect4: hasSavedBoardHistory('ss-connect4-state-v1'),
-    checkers: hasSavedBoardHistory('ss-checkers-state-v1'),
-  }
+  const hasSavedTabletopGame = useMemo(
+    () => ({
+      reversi:
+        hasSavedBoardHistory('ss-reversi-state-v1') ||
+        activeOnlineGameType === 'reversi',
+      connect4:
+        hasSavedBoardHistory('ss-connect4-state-v1') ||
+        activeOnlineGameType === 'connect4',
+      checkers:
+        hasSavedBoardHistory('ss-checkers-state-v1') ||
+        activeOnlineGameType === 'checkers',
+    }),
+    // Re-evaluate whenever returning to Hub or after cloud sync completes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeOnlineGameType, cloudSyncTick, screen],
+  )
 
   return (
     <>
@@ -1334,14 +1677,30 @@ function App() {
         />
       )}
 
+      <ProfileModal
+        open={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        displayName={displayName}
+        userEmail={userEmail}
+        profile={profile}
+        isBusy={isAuthenticating}
+        isLoadingSocial={isLoadingSocial}
+        linkedAccounts={linkedAccounts}
+        availableProviders={availableProviders}
+        onRefreshSocial={refreshSocialAccounts}
+        onUpdateDisplayName={updateDisplayName}
+        onLinkProvider={linkOAuthProvider}
+        onUnlinkProvider={unlinkOAuthProvider}
+        onSignOut={async () => {
+          setProfileOpen(false)
+          leaveOnlineGame()
+          await signOut()
+        }}
+      />
+
       <SettingsDrawer
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
-        difficulties={DIFFICULTIES}
-        difficultyId={difficultyId}
-        difficultyLocked={chessDifficultyLocked}
-        onDifficultyChange={setDifficultyId}
-        isEngineThinking={isEngineThinking}
         showNotation={showNotation}
         onShowNotationChange={setShowNotation}
         soundEffectsEnabled={soundEffectsEnabled}
@@ -1367,8 +1726,14 @@ function App() {
         ttsError={ttsError}
         isSpeaking={isSpeaking}
         ttsVoice={ttsVoice}
+        systemVoices={systemVoices}
+        systemVoiceUri={systemVoiceUri}
         autoSpeak={autoSpeak}
         onTtsVoiceChange={setTtsVoice}
+        onSystemVoiceChange={setSystemVoiceUri}
+        onTestVoice={() =>
+          speak('Welcome to Scales and Squares! Ready for a fine match?')
+        }
         onAutoSpeakChange={setAutoSpeak}
         onLoadTTS={loadTTS}
         onUnloadTTS={unloadTTS}
@@ -1376,6 +1741,10 @@ function App() {
         canPromptInstall={canPromptInstall}
         isInstalled={isInstalled}
         onPromptInstall={() => void promptInstall()}
+        onOpenRules={() => {
+          setSettingsOpen(false)
+          handleOpenTutorial(screen === 'start' ? selectedGame : screen)
+        }}
       />
 
       <ShareRoomModal
@@ -1407,21 +1776,21 @@ function App() {
           hasActiveChessGame={hasActiveGame}
           isEngineReady={isEngineReady}
           networkOnline={networkOnline}
-          isAppwriteConfigured={isAppwriteConfigured}
+          isBackendConfigured={isBackendConfigured}
           difficulties={DIFFICULTIES}
           chessDifficultyId={difficultyId}
           onChessDifficultyChange={setDifficultyId}
           tabletopDifficulty={tabletopDifficulty}
           onTabletopDifficultyChange={setTabletopDifficulty}
-          tabletopPlayMode={tabletopPlayMode}
-          onTabletopPlayModeChange={setTabletopPlayMode}
           soloMatchKind={soloMatchKind}
           onSoloMatchKindChange={setSoloMatchKind}
           isSignedIn={isSignedIn}
           userEmail={userEmail}
           displayName={displayName}
           onDisplayNameChange={setDisplayName}
-          initialRoomCode={initialRoomCode}
+          initialRoomCode={pendingRoomCode}
+          pendingRoomCode={pendingRoomCode}
+          onDismissPendingRoom={handleDismissPendingRoom}
           isAuthenticating={isAuthenticating}
           isMultiplayerBusy={isMultiplayerBusy}
           isSearchingMatch={isSearchingMatch}
@@ -1435,13 +1804,12 @@ function App() {
             const res = await signUpWithEmail(email, password, name)
             return Boolean(res)
           }}
-          onSignInOAuth={(provider) => {
-            void signInWithOAuth(provider)
+          onSignInOAuth={async (provider) => {
+            const res = await signInWithOAuth(provider)
+            return Boolean(res)
           }}
-          onSignOut={async () => {
-            leaveOnlineGame()
-            await signOut()
-          }}
+          onClearAuthError={clearAuthError}
+          onOpenProfile={() => setProfileOpen(true)}
           onStartNewChess={handleStartNewAiGame}
           onResumeChess={() => setScreen('chess')}
           onLaunchTabletopGame={handleLaunchTabletopGame}
@@ -1503,9 +1871,8 @@ function App() {
               ? tabletopLaunchConfig
               : null
           }
-          onBackToHub={() => setScreen('start')}
+          onBackToHub={handleBackToHub}
           onOpenSettings={() => setSettingsOpen(true)}
-          onOpenTutorial={() => handleOpenTutorial('reversi')}
           onGameComplete={(diff, outcome) =>
             handleTabletopAiComplete('reversi', diff, outcome)
           }
@@ -1552,9 +1919,8 @@ function App() {
               ? tabletopLaunchConfig
               : null
           }
-          onBackToHub={() => setScreen('start')}
+          onBackToHub={handleBackToHub}
           onOpenSettings={() => setSettingsOpen(true)}
-          onOpenTutorial={() => handleOpenTutorial('connect4')}
           onGameComplete={(diff, outcome) =>
             handleTabletopAiComplete('connect4', diff, outcome)
           }
@@ -1601,9 +1967,8 @@ function App() {
               ? tabletopLaunchConfig
               : null
           }
-          onBackToHub={() => setScreen('start')}
+          onBackToHub={handleBackToHub}
           onOpenSettings={() => setSettingsOpen(true)}
-          onOpenTutorial={() => handleOpenTutorial('checkers')}
           onGameComplete={(diff, outcome) =>
             handleTabletopAiComplete('checkers', diff, outcome)
           }
@@ -1612,27 +1977,27 @@ function App() {
         <div className="app-shell">
           <header className="app-header">
             <div className="brand">
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setScreen('start')}
-                aria-label="Back to Scales & Squares hub"
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={handleBackToHub}
+                aria-label="Back to Tavern Hub"
+                title="Back to Hub"
               >
-                ← Hub
-              </button>
-              <img
-                src={`${import.meta.env.BASE_URL}favicon.svg`}
-                alt=""
-                width={32}
-                height={32}
-                className="brand-icon"
-              />
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+              <div
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-primary/30 bg-primary/10 text-primary"
+                aria-hidden="true"
+              >
+                <Crown className="h-5 w-5" />
+              </div>
               <div>
-                <h1>Scales &amp; Squares</h1>
+                <h1>Chess</h1>
                 <p className="subtitle">
                   {gameMode === 'pvp' && onlineGame
-                    ? `Chess · ${onlineGame.whiteName} vs. ${onlineGame.blackName ?? 'Waiting...'}`
-                    : `Chess vs. Stockfish · ${difficulty.label}`}
+                    ? `${onlineGame.whiteName} vs. ${onlineGame.blackName ?? 'Waiting...'}`
+                    : `vs. Stockfish · ${difficulty.label}`}
                 </p>
               </div>
             </div>
@@ -1640,57 +2005,41 @@ function App() {
             <div className="header-badges" aria-label="Game controls and status">
               {gameMode === 'pvp' ? (
                 <>
-                  <span className="pill pill-ok">
-                    {myRole === 'spectator'
-                      ? 'Spectating'
-                      : onlineGame?.isRated
-                        ? 'Rated PvP'
-                        : 'Room PvP'}
-                  </span>
+                  {myRole === 'spectator' && (
+                    <Badge variant="secondary">Spectating</Badge>
+                  )}
                   {onlineGame?.roomCode && (
-                    <button
-                      type="button"
-                      className="btn btn-accent btn-sm"
+                    <Button
+                      variant="secondary"
+                      size="sm"
                       onClick={() => setShareOpen(true)}
                     >
-                      Share Room
-                    </button>
+                      <Share2 className="h-3.5 w-3.5" />
+                      Share
+                    </Button>
                   )}
                 </>
               ) : (
                 <>
-                  <span
-                    className={`pill ${isChessRanked ? 'pill-ok' : 'pill-offline'}`}
-                  >
-                    {isChessRanked
-                      ? 'Ranked'
-                      : effectiveOnline
-                        ? 'Practice'
-                        : 'Offline'}
-                  </span>
+                  {isChessRanked && <Badge variant="default">Ranked</Badge>}
                   {(engineError || !isEngineReady) && (
-                    <span className="pill pill-warn">
+                    <Badge variant="warning">
                       {engineError ? 'Engine error' : 'Loading...'}
-                    </span>
+                    </Badge>
                   )}
                 </>
               )}
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => handleOpenTutorial('chess')}
-              >
-                ? Rules
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
+              <Button
+                variant="ghost"
+                size="icon-sm"
                 onClick={() => setSettingsOpen(true)}
                 aria-controls="settings-drawer"
                 aria-expanded={settingsOpen}
+                aria-label="Open Settings"
+                title="Settings"
               >
-                ⚙ Settings
-              </button>
+                <Settings className="h-4 w-4" />
+              </Button>
             </div>
           </header>
 
@@ -1705,6 +2054,18 @@ function App() {
                   <span className="status-dot" aria-hidden="true" />
                   <span>{status.text}</span>
                 </span>
+                {gameMode === 'pvp' && onlineGame && (
+                  <span
+                    className="eval-badge"
+                    title={
+                      onlineGame.isRated
+                        ? 'Counts toward PvP Elo & Leaderboard'
+                        : 'Friendly unrated match (does not affect leaderboard)'
+                    }
+                  >
+                    {onlineGame.isRated ? 'Rated' : 'Friendly'}
+                  </span>
+                )}
                 {gameMode === 'ai' && !isChessRanked && (
                   <span
                     className="eval-badge"
@@ -1725,13 +2086,10 @@ function App() {
                         {onlineGame.roomCode}
                       </strong>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => setShareOpen(true)}
-                    >
+                    <Button size="sm" onClick={() => setShareOpen(true)}>
+                      <QrCode className="h-3.5 w-3.5" />
                       QR / Share Room
-                    </button>
+                    </Button>
                   </div>
                 )}
 
@@ -1823,31 +2181,27 @@ function App() {
                   <>
                     <div className="action-buttons">
                       {!isChessRanked && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
+                        <Button
+                          variant="secondary"
                           onClick={handleUndo}
                           disabled={snapshot.history.length === 0}
                         >
+                          <Undo2 className="h-4 w-4" />
                           Undo
-                        </button>
+                        </Button>
                       )}
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={handleNewGame}
-                      >
+                      <Button onClick={handleNewGame}>
+                        <RotateCcw className="h-4 w-4" />
                         New Game
-                      </button>
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        onClick={handleEndChessGame}
+                      >
+                        <Flag className="h-4 w-4" />
+                        End Game
+                      </Button>
                     </div>
-
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => setSettingsOpen(true)}
-                    >
-                      {difficulty.label} · ⚙ Options
-                    </button>
                   </>
                 )}
               </div>
@@ -1871,16 +2225,6 @@ function App() {
                         {ttsStatus === 'ready' ? ' · Kokoro Voice On' : ''}
                       </p>
                     </div>
-
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => setSettingsOpen(true)}
-                    >
-                      {coachStatus === 'ready' || ttsStatus === 'ready'
-                        ? '⚙ Voice / LLM'
-                        : '+ AI / Voice'}
-                    </button>
                   </div>
 
                   <div className="coach-feed" aria-live="polite">
@@ -1933,7 +2277,7 @@ function App() {
                                       aria-label={`Speak comment for ${entry.moveLabel}`}
                                       title="Speak comment"
                                     >
-                                      🔊
+                                      <Volume2 className="h-3.5 w-3.5" />
                                     </button>
                                   )}
                                 </div>

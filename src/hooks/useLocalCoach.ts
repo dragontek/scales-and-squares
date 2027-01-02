@@ -12,8 +12,16 @@ export type CoachEngineMode = 'local' | 'online'
 
 export const COACH_MODELS: CoachModelOption[] = [
   {
+    id: 'SmolLM2-360M-Instruct-q4f16_1-MLC',
+    label: 'SmolLM2 360M (~250 MB, iPad / Mobile)',
+  },
+  {
+    id: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC',
+    label: 'Qwen 2.5 0.5B (~400 MB, Compact)',
+  },
+  {
     id: 'Llama-3.2-1B-Instruct-q4f16_1-MLC',
-    label: 'Llama 3.2 1B (~0.9 GB, Fast)',
+    label: 'Llama 3.2 1B (~0.9 GB, Balanced)',
   },
   {
     id: 'Llama-3.2-3B-Instruct-q4f16_1-MLC',
@@ -24,6 +32,29 @@ export const COACH_MODELS: CoachModelOption[] = [
     label: 'Qwen 2.5 3B (~1.9 GB, Analytical)',
   },
 ]
+
+function isMobileOrIPad(): boolean {
+  if (typeof navigator === 'undefined') return false
+  if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return true
+  return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1
+}
+
+function defaultCoachModelId(): string {
+  // iPads & phones have stricter Safari WebGPU tab memory limits (~1.5 GB)
+  return isMobileOrIPad()
+    ? 'SmolLM2-360M-Instruct-q4f16_1-MLC'
+    : 'Llama-3.2-1B-Instruct-q4f16_1-MLC'
+}
+
+interface WebGPUAdapterLike {
+  features?: { has(name: string): boolean }
+}
+
+interface WebGPUNavigatorLike {
+  gpu?: {
+    requestAdapter: () => Promise<WebGPUAdapterLike | null>
+  }
+}
 
 export type CoachStatus = 'idle' | 'loading' | 'ready' | 'error'
 
@@ -84,7 +115,7 @@ export function useLocalCoach() {
   const recentTextsRef = useRef<string[]>([])
 
   const [engineMode, setEngineMode] = useState<CoachEngineMode>('local')
-  const [modelId, setModelId] = useState<string>(COACH_MODELS[0].id)
+  const [modelId, setModelId] = useState<string>(() => defaultCoachModelId())
   const [status, setStatus] = useState<CoachStatus>('idle')
   const [progress, setProgress] = useState(0)
   const [progressText, setProgressText] = useState('')
@@ -120,12 +151,12 @@ export function useLocalCoach() {
     async (targetModelId?: string) => {
       if (status === 'loading') return
 
-      const modelToLoad = targetModelId ?? modelId
+      let modelToLoad = targetModelId ?? modelId
 
       if (!supportsWebGPU) {
         setStatus('error')
         setError(
-          'WebGPU is not available in this browser. Try Chrome, Edge, or Safari with WebGPU enabled.',
+          'WebGPU is not enabled in this browser. On iPad/Safari, enable WebGPU in Settings → Apps → Safari → Advanced → Feature Flags, or use built-in Stockfish / Online Coach.',
         )
         return
       }
@@ -137,23 +168,81 @@ export function useLocalCoach() {
       setStatus('loading')
       setError(null)
       setProgress(0)
-      setProgressText('Starting WebLLM worker...')
+      setProgressText('Checking WebGPU support...')
 
       try {
-        const { CreateWebWorkerMLCEngine } = await import('@mlc-ai/web-llm')
+        // Preflight WebGPU adapter & shader-f16 capability (crucial on iPadOS Safari)
+        const gpu = (navigator as unknown as WebGPUNavigatorLike).gpu
+        const adapter = gpu ? await gpu.requestAdapter() : null
+        if (!adapter) {
+          setStatus('error')
+          setError(
+            'Could not acquire a WebGPU adapter on this device. Built-in Stockfish coaching still works automatically.',
+          )
+          return
+        }
 
-        const worker = new Worker(
-          new URL('../workers/coach.worker.ts', import.meta.url),
-          { type: 'module' },
+        const hasF16 = Boolean(adapter.features?.has('shader-f16'))
+        if (!hasF16 && modelToLoad.includes('-q4f16_1-MLC')) {
+          modelToLoad = modelToLoad.replace('-q4f16_1-MLC', '-q4f32_1-MLC')
+        }
+
+        setProgressText('Starting WebLLM engine...')
+        const { CreateMLCEngine, CreateWebWorkerMLCEngine } = await import(
+          '@mlc-ai/web-llm'
         )
-        workerRef.current = worker
 
-        const engine = await CreateWebWorkerMLCEngine(worker, modelToLoad, {
-          initProgressCallback: (report: InitProgressReport) => {
-            setProgress(report.progress)
-            setProgressText(report.text)
-          },
-        })
+        const initProgressCallback = (report: InitProgressReport) => {
+          setProgress(report.progress)
+          setProgressText(report.text)
+        }
+
+        let engine: MLCEngineInterface
+        try {
+          const worker = new Worker(
+            new URL('../workers/coach.worker.ts', import.meta.url),
+            { type: 'module' },
+          )
+          workerRef.current = worker
+
+          // Guard against silent worker crashes (common on iPadOS Safari WebGPU workers)
+          const workerFailure = new Promise<never>((_, reject) => {
+            worker.onerror = (ev) => {
+              reject(
+                new Error(
+                  ev.message || 'WebLLM worker failed to initialize.',
+                ),
+              )
+            }
+            worker.onmessageerror = () => {
+              reject(new Error('WebLLM worker message serialization error.'))
+            }
+          })
+
+          engine = await Promise.race([
+            CreateWebWorkerMLCEngine(worker, modelToLoad, {
+              initProgressCallback,
+            }),
+            workerFailure,
+          ])
+        } catch (workerErr) {
+          // Terminate failed worker and retry on the main thread (Safari/iPadOS fallback)
+          if (workerRef.current) {
+            workerRef.current.terminate()
+            workerRef.current = null
+          }
+          setProgress(0)
+          setProgressText(
+            'Worker WebGPU unavailable; retrying on main thread...',
+          )
+          try {
+            engine = await CreateMLCEngine(modelToLoad, {
+              initProgressCallback,
+            })
+          } catch (mainErr) {
+            throw mainErr instanceof Error ? mainErr : workerErr
+          }
+        }
 
         engineRef.current = engine
         setStatus('ready')
@@ -162,10 +251,15 @@ export function useLocalCoach() {
       } catch (err) {
         await cleanup()
         setStatus('error')
-        setError(
+        const rawMsg =
           err instanceof Error
             ? err.message
-            : 'Failed to load local AI Coach model.',
+            : 'Failed to load local AI Coach model.'
+        const isMemoryHint = /memory|oom|alloc|buffer|quota/i.test(rawMsg)
+        setError(
+          isMemoryHint
+            ? `${rawMsg} Try the smaller SmolLM2 360M model for iPad/mobile.`
+            : rawMsg,
         )
       }
     },

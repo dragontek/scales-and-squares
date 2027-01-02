@@ -9,15 +9,7 @@ export const POCKETBASE_URL =
   configuredUrl ||
   (typeof window !== 'undefined' ? window.location.origin : '')
 
-// On GitHub Pages static demo (without VITE_POCKETBASE_URL), stay cleanly offline-only.
-const isGitHubPagesWithoutBackend =
-  !configuredUrl &&
-  typeof window !== 'undefined' &&
-  window.location.hostname.endsWith('.github.io')
-
-export const isBackendConfigured = Boolean(
-  POCKETBASE_URL && !isGitHubPagesWithoutBackend,
-)
+export const isBackendConfigured = Boolean(POCKETBASE_URL)
 
 export const pb = new PocketBase(POCKETBASE_URL || undefined)
 pb.autoCancellation(false)
@@ -59,6 +51,7 @@ export interface UserProfileRecord extends RecordModel {
   draws: number
   rating: number
   gamesPlayed: number
+  savedSessionsJson?: string
 }
 
 export interface LeaderboardStatRow extends RecordModel {

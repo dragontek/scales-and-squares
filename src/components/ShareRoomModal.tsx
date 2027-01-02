@@ -1,5 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
+import { Check, Copy, QrCode, Share2, X } from 'lucide-react'
 import QRCode from 'qrcode'
+import { Button } from '@/components/ui/button'
+import { TavernDialog } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 
 interface ShareRoomModalProps {
   open: boolean
@@ -12,7 +16,7 @@ export function ShareRoomModal({
   roomCode,
   onClose,
 }: ShareRoomModalProps) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null)
+  const titleId = useId()
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null)
   const [copiedState, setCopiedState] = useState<'none' | 'link' | 'code'>(
     'none',
@@ -24,19 +28,6 @@ export function ShareRoomModal({
 
   const canNativeShare =
     typeof navigator !== 'undefined' && typeof navigator.share === 'function'
-
-  useEffect(() => {
-    const dialog = dialogRef.current
-    if (!dialog) return
-
-    if (open && roomCode) {
-      if (!dialog.open) {
-        dialog.showModal()
-      }
-    } else if (dialog.open) {
-      dialog.close()
-    }
-  }, [open, roomCode])
 
   useEffect(() => {
     if (!open || !inviteUrl) return
@@ -76,8 +67,8 @@ export function ShareRoomModal({
     if (!roomCode || !inviteUrl || !canNativeShare) return
     try {
       await navigator.share({
-        title: `Chess PWA — Room ${roomCode}`,
-        text: `Join my chess room (${roomCode}) to play or spectate!`,
+        title: `Scales & Squares — Room ${roomCode}`,
+        text: `Join my room (${roomCode}) to play or spectate!`,
         url: inviteUrl,
       })
     } catch {
@@ -86,91 +77,111 @@ export function ShareRoomModal({
   }
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="share-modal"
-      aria-labelledby="share-modal-title"
+    <TavernDialog
+      open={Boolean(open && roomCode)}
       onClose={onClose}
-      onClick={(e) => {
-        if (e.target === dialogRef.current) {
-          onClose()
-        }
-      }}
+      ariaLabelledBy={titleId}
+      className="w-[calc(100%-2rem)] max-w-[400px]"
     >
-      <div className="share-modal-card">
-        <div className="drawer-header">
-          <h2 id="share-modal-title">Share Room</h2>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={onClose}
-            aria-label="Close share dialog"
-            autoFocus
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <QrCode className="h-4 w-4 text-primary" aria-hidden="true" />
+          <h1
+            id={titleId}
+            className="font-serif text-lg font-semibold text-foreground"
           >
-            ✕
-          </button>
+            Share Room
+          </h1>
         </div>
-
-        <div className="share-modal-body">
-          <p className="coach-hint">
-            Scan the QR code or share the link so friends can join to play or
-            spectate and challenge the winner.
-          </p>
-
-          {qrDataUrl && (
-            <div className="qr-frame">
-              <img
-                src={qrDataUrl}
-                alt={`QR code for room ${roomCode ?? ''}`}
-                width={200}
-                height={200}
-              />
-            </div>
-          )}
-
-          <div className="share-code-box">
-            <span className="panel-meta">Room Code</span>
-            <strong className="room-code-display">{roomCode}</strong>
-          </div>
-
-          <input
-            type="text"
-            className="room-code-input"
-            value={inviteUrl}
-            readOnly
-            aria-label="Invite URL"
-            onFocus={(e) => e.currentTarget.select()}
-          />
-
-          <div className="share-actions">
-            {canNativeShare && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => void handleNativeShare()}
-              >
-                Share...
-              </button>
-            )}
-            <button
-              type="button"
-              className={`btn ${canNativeShare ? 'btn-secondary' : 'btn-primary'}`}
-              onClick={() => void copyText(inviteUrl, 'link')}
-            >
-              {copiedState === 'link' ? 'Copied Link!' : 'Copy Link'}
-            </button>
-            {roomCode && (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => void copyText(roomCode, 'code')}
-              >
-                {copiedState === 'code' ? 'Copied Code!' : 'Copy Code'}
-              </button>
-            )}
-          </div>
-        </div>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={onClose}
+          aria-label="Close share dialog"
+          autoFocus
+        >
+          <X className="h-4 w-4" />
+        </Button>
       </div>
-    </dialog>
+
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        Scan the QR code or share the link so friends can join to play or
+        spectate and challenge the winner.
+      </p>
+
+      {qrDataUrl && (
+        <div className="mx-auto rounded-xl bg-white p-3 shadow-md">
+          <img
+            src={qrDataUrl}
+            alt={`QR code for room ${roomCode ?? ''}`}
+            width={196}
+            height={196}
+          />
+        </div>
+      )}
+
+      <div className="flex flex-col items-center gap-0.5 rounded-xl border border-border/70 bg-[#140f0b]/70 py-2.5">
+        <span className="text-[11px] uppercase tracking-wider text-muted-foreground">
+          Room Code
+        </span>
+        <strong className="room-code-display">{roomCode}</strong>
+      </div>
+
+      <Input
+        type="text"
+        value={inviteUrl}
+        readOnly
+        aria-label="Invite URL"
+        onFocus={(e) => e.currentTarget.select()}
+      />
+
+      <div className="flex flex-wrap gap-2">
+        {canNativeShare && (
+          <Button
+            className="flex-1"
+            onClick={() => void handleNativeShare()}
+          >
+            <Share2 className="h-4 w-4" />
+            Share
+          </Button>
+        )}
+        <Button
+          variant={canNativeShare ? 'secondary' : 'default'}
+          className="flex-1"
+          onClick={() => void copyText(inviteUrl, 'link')}
+        >
+          {copiedState === 'link' ? (
+            <>
+              <Check className="h-4 w-4 text-emerald-300" />
+              Copied Link
+            </>
+          ) : (
+            <>
+              <Copy className="h-4 w-4" />
+              Copy Link
+            </>
+          )}
+        </Button>
+        {roomCode && (
+          <Button
+            variant="secondary"
+            className="flex-1"
+            onClick={() => void copyText(roomCode, 'code')}
+          >
+            {copiedState === 'code' ? (
+              <>
+                <Check className="h-4 w-4 text-emerald-300" />
+                Copied Code
+              </>
+            ) : (
+              <>
+                <Copy className="h-4 w-4" />
+                Copy Code
+              </>
+            )}
+          </Button>
+        )}
+      </div>
+    </TavernDialog>
   )
 }

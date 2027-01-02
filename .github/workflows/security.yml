@@ -36,6 +36,9 @@ jobs:
           cache-dependency-path: server/go.sum
 
       - name: Install frontend dependencies
+        env:
+          # Browser PWA uses onnxruntime-web; skip unused Linux CUDA native binary download
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
         run: npm ci
 
       - name: Typecheck & build frontend
@@ -58,13 +61,15 @@ jobs:
 
       - name: Go vulnerability check (govulncheck)
         working-directory: server
+        # Fail builds only on main / PRs targeting main so Dependabot & fix PRs can merge into develop
+        continue-on-error: ${{ !(github.ref == 'refs/heads/main' || github.base_ref == 'main') }}
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
           govulncheck ./...
 
   dependency-review:
-    name: Dependency Review (PR)
-    if: github.event_name == 'pull_request'
+    name: Dependency Review (PR to main)
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -100,7 +105,7 @@ jobs:
           echo '<!doctype html><html></html>' > server/web/dist/index.html
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v3
+        uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
 
@@ -110,7 +115,7 @@ jobs:
         run: CGO_ENABLED=0 go build -o /dev/null .
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v3
+        uses: github/codeql-action/analyze@v4
         with:
           category: '/language:${{ matrix.language }}'
 
@@ -121,8 +126,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Run Trivy filesystem scan
-        uses: aquasecurity/trivy-action@0.30.0
+      - name: Run Trivy filesystem scan (SARIF report)
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: 'fs'
           scan-ref: '.'
@@ -131,10 +136,32 @@ jobs:
           severity: 'CRITICAL,HIGH,MEDIUM'
 
       - name: Upload Trivy SARIF to GitHub Security
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
           sarif_file: 'trivy-results.sarif'
+
+      - name: Fail build on fixable CRITICAL or HIGH vulnerabilities (main only)
+        if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: 'CRITICAL,HIGH'
+
+      - name: Report fixable CRITICAL or HIGH vulnerabilities (non-blocking on develop)
+        if: github.ref != 'refs/heads/main' && github.base_ref != 'main'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'table'
+          exit-code: '0'
+          ignore-unfixed: true
+          severity: 'CRITICAL,HIGH'
 
   sbom:
     name: Generate SBOM (SPDX)

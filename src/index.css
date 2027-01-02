@@ -1,70 +1,114 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent-surface);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-serif: var(--font-display);
+}
+
 :root {
   color-scheme: dark;
-  /* Old English Pub Walnut, Brass & Baize Palette */
-  --bg: #1b140f;
-  --bg-glow: #2e2218;
-  --surface: #251c15;
-  --surface-elevated: #32261d;
+
+  /* shadcn/ui semantic tokens tuned for Old English Pub (Walnut, Brass & Baize) */
+  --background: #17110c;
+  --foreground: #f4ead4;
+  --card: #221912;
+  --card-foreground: #f4ead4;
+  --popover: #241a13;
+  --popover-foreground: #f4ead4;
+  --primary: #c89b3c;
+  --primary-foreground: #19120d;
+  --secondary: #30241b;
+  --secondary-foreground: #f4ead4;
+  --muted: #291f17;
+  --muted-foreground: #b2a188;
+  --accent-surface: #36281e;
+  --accent-foreground: #f6e7c8;
+  --destructive: #c94646;
+  --destructive-foreground: #fff5f5;
   --border: rgba(200, 155, 60, 0.24);
+  --input: rgba(200, 155, 60, 0.28);
+  --ring: #c89b3c;
+
+  /* Legacy app tokens preserved for board & tabletop styles */
+  --bg: #17110c;
+  --bg-glow: #2b2017;
+  --surface: #221912;
+  --surface-elevated: #30241b;
   --border-subtle: rgba(243, 233, 210, 0.1);
-  --text: #f3e9d2;
-  --text-muted: #b5a48b;
+  --text: #f4ead4;
+  --text-primary: #f4ead4;
+  --text-muted: #b2a188;
   --accent: #c89b3c;
   --accent-strong: #a77c27;
-  --baize: #3a6b4c;
-  --baize-bright: #4e8a64;
+  --baize: #2d5a3f;
+  --baize-bright: #417d58;
   --warn: #e9b949;
   --danger: #d14949;
-  --radius: 10px;
+  --radius: 0.625rem;
   --font-display:
     Georgia,
     'Palatino Linotype',
     'Book Antiqua',
     Palatino,
     serif;
-  font-family:
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
-  line-height: 1.5;
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
+@layer base {
+  * {
+    border-color: var(--border);
+  }
 
-html,
-body {
-  margin: 0;
-  min-block-size: 100dvh;
-  background: radial-gradient(
-    circle at top,
-    var(--bg-glow) 0%,
-    var(--bg) 62%
-  );
-  color: var(--text);
-  -webkit-font-smoothing: antialiased;
-}
+  html,
+  body {
+    margin: 0;
+    min-block-size: 100dvh;
+    background: radial-gradient(
+      circle at top,
+      var(--bg-glow) 0%,
+      var(--bg) 62%
+    );
+    color: var(--foreground);
+    font-family:
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      Roboto,
+      sans-serif;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
 
-#root {
-  min-block-size: 100dvh;
-}
+  #root {
+    min-block-size: 100dvh;
+  }
 
-h1,
-h2,
-h3 {
-  font-family: var(--font-display);
-  letter-spacing: 0.01em;
-}
-
-button,
-select,
-input {
-  font: inherit;
-  color: inherit;
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    letter-spacing: 0.01em;
+  }
 }
