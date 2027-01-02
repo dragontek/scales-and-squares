@@ -31,7 +31,9 @@ import {
 import { readStorage, writeStorage } from './lib/storage'
 import {
   pullCloudSessionsIntoLocal,
+  subscribeCloudSessions,
   syncSessionToCloud,
+  type CloudGameKey,
 } from './lib/cloudSessions'
 import {
   isSoundEffectsEnabled,
@@ -732,16 +734,15 @@ function App() {
     [activeChessMatchKind, difficultyId],
   )
 
-  // Pull cross-device saved solo sessions from the user's PocketBase profile when online
+  // Pull & subscribe to real-time cross-device solo sessions on the user's PocketBase profile
   useEffect(() => {
     if (!effectiveOnline || !userId) return
     let cancelled = false
 
-    const syncFromCloud = async () => {
-      const updated = await pullCloudSessionsIntoLocal()
+    const applyCloudUpdates = (updated: CloudGameKey[]) => {
       if (cancelled || updated.length === 0) return
 
-      if (updated.includes('chess') && screen === 'start') {
+      if (updated.includes('chess') && gameMode === 'ai') {
         const saved = readStorage<PersistedChessAi | null>(
           CHESS_AI_STORAGE_KEY,
           null,
@@ -758,7 +759,14 @@ function App() {
       setCloudSyncTick((t) => t + 1)
     }
 
+    const syncFromCloud = async () => {
+      const updated = await pullCloudSessionsIntoLocal()
+      applyCloudUpdates(updated)
+    }
+
     void syncFromCloud()
+    const unsubscribe = subscribeCloudSessions(userId, applyCloudUpdates)
+
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         void syncFromCloud()
@@ -767,9 +775,10 @@ function App() {
     document.addEventListener('visibilitychange', handleVisibility)
     return () => {
       cancelled = true
+      unsubscribe()
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [effectiveOnline, screen, userId])
+  }, [effectiveOnline, gameMode, userId])
 
   const clearSelection = useCallback(() => {
     setSelectedSquare(null)

@@ -21,7 +21,10 @@ import {
 } from './engine'
 import type { CheckersDifficulty } from './ai'
 import { readStorage, removeStorage, writeStorage } from '../../lib/storage'
-import { syncSessionToCloud } from '../../lib/cloudSessions'
+import {
+  onCloudSessionUpdate,
+  syncSessionToCloud,
+} from '../../lib/cloudSessions'
 import { playSoundEffect } from '../../lib/soundEffects'
 import {
   getOnlineTabletopStatus,
@@ -115,6 +118,25 @@ export function CheckersBoard({
 
   const displayState = online ? (onlineState ?? createInitialCheckersState()) : state
   const lastOnlineMoveRef = useRef<string | null>(null)
+  const skipNextCloudSyncRef = useRef(false)
+
+  // Live-update the solo board when another device makes a move
+  useEffect(() => {
+    if (online) return
+    return onCloudSessionUpdate('checkers', () => {
+      const remote = loadCheckersState()
+      skipNextCloudSyncRef.current = true
+      setIsAiThinking(false)
+      setSelected(null)
+      if (remote) {
+        setState(remote.state)
+        setHistory(remote.history ?? [])
+      } else {
+        setState(createInitialCheckersState())
+        setHistory([])
+      }
+    })
+  }, [online])
 
   useEffect(() => {
     if (!online) {
@@ -140,6 +162,10 @@ export function CheckersBoard({
     }
     writeStorage<PersistedCheckers>(CHECKERS_STORAGE_KEY, payload)
     if (!online) {
+      if (skipNextCloudSyncRef.current) {
+        skipNextCloudSyncRef.current = false
+        return
+      }
       const active = trimmedHistory.length > 0 && !state.gameOver
       syncSessionToCloud(
         'checkers',

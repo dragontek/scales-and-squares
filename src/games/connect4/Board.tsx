@@ -19,7 +19,10 @@ import {
 } from './engine'
 import type { Connect4Difficulty } from './ai'
 import { readStorage, removeStorage, writeStorage } from '../../lib/storage'
-import { syncSessionToCloud } from '../../lib/cloudSessions'
+import {
+  onCloudSessionUpdate,
+  syncSessionToCloud,
+} from '../../lib/cloudSessions'
 import { playSoundEffect } from '../../lib/soundEffects'
 import {
   getOnlineTabletopStatus,
@@ -113,6 +116,24 @@ export function Connect4Board({
 
   const displayState = online ? (onlineState ?? createInitialConnect4State()) : state
   const lastOnlineMoveRef = useRef<string | null>(null)
+  const skipNextCloudSyncRef = useRef(false)
+
+  // Live-update the solo board when another device makes a move
+  useEffect(() => {
+    if (online) return
+    return onCloudSessionUpdate('connect4', () => {
+      const remote = loadConnect4State()
+      skipNextCloudSyncRef.current = true
+      setIsAiThinking(false)
+      if (remote) {
+        setState(remote.state)
+        setHistory(remote.history ?? [])
+      } else {
+        setState(createInitialConnect4State())
+        setHistory([])
+      }
+    })
+  }, [online])
 
   useEffect(() => {
     if (!online) {
@@ -138,6 +159,10 @@ export function Connect4Board({
     }
     writeStorage<PersistedConnect4>(CONNECT4_STORAGE_KEY, payload)
     if (!online) {
+      if (skipNextCloudSyncRef.current) {
+        skipNextCloudSyncRef.current = false
+        return
+      }
       const active = trimmedHistory.length > 0 && !state.gameOver
       syncSessionToCloud(
         'connect4',

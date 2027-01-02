@@ -20,7 +20,10 @@ import {
 } from './engine'
 import type { ReversiDifficulty } from './ai'
 import { readStorage, removeStorage, writeStorage } from '../../lib/storage'
-import { syncSessionToCloud } from '../../lib/cloudSessions'
+import {
+  onCloudSessionUpdate,
+  syncSessionToCloud,
+} from '../../lib/cloudSessions'
 import { playSoundEffect } from '../../lib/soundEffects'
 import {
   getOnlineTabletopStatus,
@@ -110,6 +113,24 @@ export function ReversiBoard({
 
   const displayState = online ? (onlineState ?? createInitialReversiState()) : state
   const lastOnlineMoveRef = useRef<string | null>(null)
+  const skipNextCloudSyncRef = useRef(false)
+
+  // Live-update the solo board when another device makes a move
+  useEffect(() => {
+    if (online) return
+    return onCloudSessionUpdate('reversi', () => {
+      const remote = loadReversiState()
+      skipNextCloudSyncRef.current = true
+      setIsAiThinking(false)
+      if (remote) {
+        setState(remote.state)
+        setHistory(remote.history ?? [])
+      } else {
+        setState(createInitialReversiState())
+        setHistory([])
+      }
+    })
+  }, [online])
 
   useEffect(() => {
     if (!online) {
@@ -135,6 +156,10 @@ export function ReversiBoard({
     }
     writeStorage<PersistedReversi>(REVERSI_STORAGE_KEY, payload)
     if (!online) {
+      if (skipNextCloudSyncRef.current) {
+        skipNextCloudSyncRef.current = false
+        return
+      }
       const active = trimmedHistory.length > 0 && !state.gameOver
       syncSessionToCloud(
         'reversi',
