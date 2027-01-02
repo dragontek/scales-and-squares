@@ -353,6 +353,8 @@ function App() {
   const gameSessionRef = useRef(0)
   const preMoveEvalRef = useRef<EngineEvaluation | null>(null)
   const restoredOnlineRef = useRef(false)
+  const historyDepthRef = useRef(0)
+  const fromPopStateRef = useRef(false)
 
   const [initialRoomCode] = useState(getInitialRoomCode)
   const shouldRestoreOnlineRoom = Boolean(
@@ -446,6 +448,63 @@ function App() {
     soloMatchKind,
     tabletopDifficulty,
   ])
+
+  // Sync in-app screen transitions with browser history so Back button & mobile swipe-back work
+  useEffect(() => {
+    const validScreens = new Set(['start', 'chess', 'reversi', 'connect4', 'checkers'])
+    const baseUrl = window.location.pathname + window.location.search
+    if (!window.history.state || !validScreens.has(window.history.state.screen)) {
+      window.history.replaceState(
+        { screen: initialScreen },
+        '',
+        initialScreen === 'start' ? baseUrl : `${baseUrl}#${initialScreen}`,
+      )
+    }
+
+    const handlePopState = (event: PopStateEvent) => {
+      const next = event.state?.screen
+      const target: 'start' | HubGameId = validScreens.has(next)
+        ? (next as 'start' | HubGameId)
+        : 'start'
+      fromPopStateRef.current = true
+      if (target === 'start' && historyDepthRef.current > 0) {
+        historyDepthRef.current -= 1
+      }
+      setScreen(target)
+    }
+
+    window.addEventListener('popstate', handlePopState)
+    return () => {
+      window.removeEventListener('popstate', handlePopState)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    if (fromPopStateRef.current) {
+      fromPopStateRef.current = false
+      return
+    }
+    const baseUrl = window.location.pathname + window.location.search
+    const currentHistoryScreen = window.history.state?.screen
+    if (screen !== 'start' && currentHistoryScreen !== screen) {
+      window.history.pushState({ screen }, '', `${baseUrl}#${screen}`)
+      historyDepthRef.current += 1
+    } else if (screen === 'start' && currentHistoryScreen !== 'start') {
+      window.history.replaceState({ screen: 'start' }, '', baseUrl)
+    }
+  }, [screen])
+
+  const handleBackToHub = useCallback(() => {
+    if (
+      historyDepthRef.current > 0 &&
+      window.history.state?.screen === screen
+    ) {
+      window.history.back()
+      return
+    }
+    setScreen('start')
+  }, [screen])
 
   const difficulty = useMemo(
     () => DIFFICULTIES.find((d) => d.id === difficultyId) ?? DIFFICULTIES[1],
@@ -1550,7 +1609,7 @@ function App() {
               ? tabletopLaunchConfig
               : null
           }
-          onBackToHub={() => setScreen('start')}
+          onBackToHub={handleBackToHub}
           onOpenSettings={() => setSettingsOpen(true)}
           onGameComplete={(diff, outcome) =>
             handleTabletopAiComplete('reversi', diff, outcome)
@@ -1598,7 +1657,7 @@ function App() {
               ? tabletopLaunchConfig
               : null
           }
-          onBackToHub={() => setScreen('start')}
+          onBackToHub={handleBackToHub}
           onOpenSettings={() => setSettingsOpen(true)}
           onGameComplete={(diff, outcome) =>
             handleTabletopAiComplete('connect4', diff, outcome)
@@ -1646,7 +1705,7 @@ function App() {
               ? tabletopLaunchConfig
               : null
           }
-          onBackToHub={() => setScreen('start')}
+          onBackToHub={handleBackToHub}
           onOpenSettings={() => setSettingsOpen(true)}
           onGameComplete={(diff, outcome) =>
             handleTabletopAiComplete('checkers', diff, outcome)
@@ -1659,7 +1718,7 @@ function App() {
               <Button
                 variant="ghost"
                 size="icon-sm"
-                onClick={() => setScreen('start')}
+                onClick={handleBackToHub}
                 aria-label="Back to Tavern Hub"
                 title="Back to Hub"
               >
