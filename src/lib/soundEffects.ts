@@ -12,6 +12,7 @@ export type SoundEffectKind =
 
 let sharedAudioCtx: AudioContext | null = null
 let sfxEnabledCache: boolean | null = null
+let unlockListenersAttached = false
 
 export function isSoundEffectsEnabled(): boolean {
   if (sfxEnabledCache === null) {
@@ -23,9 +24,12 @@ export function isSoundEffectsEnabled(): boolean {
 export function setSoundEffectsEnabled(enabled: boolean): void {
   sfxEnabledCache = enabled
   writeStorage(SFX_STORAGE_KEY, enabled)
+  if (enabled) {
+    unlockSoundEffects()
+  }
 }
 
-function getAudioContext(): AudioContext | null {
+function getOrCreateAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null
   const AudioCtx =
     window.AudioContext ||
@@ -35,11 +39,64 @@ function getAudioContext(): AudioContext | null {
   if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
     sharedAudioCtx = new AudioCtx()
   }
-  if (sharedAudioCtx.state === 'suspended') {
-    void sharedAudioCtx.resume().catch(() => {})
-  }
   return sharedAudioCtx
 }
+
+/**
+ * Synchronously unlock Web Audio inside a user gesture (required by iOS/iPadOS Safari).
+ * Handles both 'suspended' and Safari's 'interrupted' AudioContext states.
+ */
+export function unlockSoundEffects(): void {
+  const ctx = getOrCreateAudioContext()
+  if (!ctx) return
+  try {
+    if (ctx.state !== 'running') {
+      void ctx.resume().catch(() => {})
+    }
+    const silentBuffer = ctx.createBuffer(1, 1, 22050)
+    const src = ctx.createBufferSource()
+    src.buffer = silentBuffer
+    src.connect(ctx.destination)
+    src.start(0)
+  } catch {
+    // Ignore unlock errors on restricted environments
+  }
+}
+
+function ensureGlobalUnlockListeners(): void {
+  if (unlockListenersAttached || typeof window === 'undefined') return
+  unlockListenersAttached = true
+
+  const handleGesture = () => {
+    if (!sharedAudioCtx || sharedAudioCtx.state !== 'running') {
+      unlockSoundEffects()
+    }
+  }
+
+  window.addEventListener('touchstart', handleGesture, {
+    capture: true,
+    passive: true,
+  })
+  window.addEventListener('pointerdown', handleGesture, {
+    capture: true,
+    passive: true,
+  })
+  window.addEventListener('keydown', handleGesture, {
+    capture: true,
+    passive: true,
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (
+      document.visibilityState === 'visible' &&
+      sharedAudioCtx &&
+      sharedAudioCtx.state !== 'running'
+    ) {
+      void sharedAudioCtx.resume().catch(() => {})
+    }
+  })
+}
+
+ensureGlobalUnlockListeners()
 
 function playWoodTap(
   ctx: AudioContext,
@@ -112,13 +169,8 @@ function playTone(
   osc.stop(startAt + duration + 0.01)
 }
 
-export function playSoundEffect(kind: SoundEffectKind): void {
-  if (!isSoundEffectsEnabled()) return
-  const ctx = getAudioContext()
-  if (!ctx) return
-
+function scheduleSound(ctx: AudioContext, kind: SoundEffectKind): void {
   const now = ctx.currentTime
-
   try {
     switch (kind) {
       case 'move':
@@ -149,4 +201,25 @@ export function playSoundEffect(kind: SoundEffectKind): void {
   } catch {
     // Never break gameplay if Web Audio throws
   }
+}
+
+export function playSoundEffect(kind: SoundEffectKind): void {
+  if (!isSoundEffectsEnabled()) return
+  const ctx = getOrCreateAudioContext()
+  if (!ctx) return
+
+  if (ctx.state === 'running') {
+    scheduleSound(ctx, kind)
+    return
+  }
+
+  // On iPadOS/iOS Safari, wait for resume() before scheduling oscillators
+  void ctx
+    .resume()
+    .then(() => {
+      if (ctx.state === 'running') {
+        scheduleSound(ctx, kind)
+      }
+    })
+    .catch(() => {})
 }

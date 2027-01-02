@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { unlockSoundEffects } from '../lib/soundEffects'
 
 export type TTSStatus = 'idle' | 'loading' | 'ready' | 'error'
 export type TTSEngine = 'system' | 'kokoro'
@@ -48,9 +49,11 @@ function createAudioContext(): AudioContext | null {
   return Ctx ? new Ctx() : null
 }
 
-function isMobileDevice(): boolean {
+function isMobileOrIPad(): boolean {
   if (typeof navigator === 'undefined') return false
-  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+  if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return true
+  // iPadOS 13+ reports Macintosh in userAgent; detect via touch points
+  return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1
 }
 
 function pickBritishSystemVoice(): SpeechSynthesisVoice | null {
@@ -77,6 +80,8 @@ export function useKokoroTTS() {
   const sourceNodeRef = useRef<AudioBufferSourceNode | null>(null)
   const fallbackAudioRef = useRef<HTMLAudioElement | null>(null)
   const fallbackUrlRef = useRef<string | null>(null)
+  const speechTimerRef = useRef<number | null>(null)
+  const speechPrimedRef = useRef(false)
   const requestIdRef = useRef(0)
 
   const [engine, setEngine] = useState<TTSEngine>('system')
@@ -91,7 +96,7 @@ export function useKokoroTTS() {
 
   const supportsSystemSpeech =
     typeof window !== 'undefined' && 'speechSynthesis' in window
-  const kokoroDtype: 'q4' | 'q8' = isMobileDevice() ? 'q4' : 'q8'
+  const kokoroDtype: 'q4' | 'q8' = isMobileOrIPad() ? 'q4' : 'q8'
 
   // Prime system voice list on browsers that populate getVoices() asynchronously
   useEffect(() => {
@@ -99,32 +104,58 @@ export function useKokoroTTS() {
     window.speechSynthesis.getVoices()
   }, [supportsSystemSpeech])
 
-  // Must be called synchronously inside a user tap/click so iOS Safari & Android PWAs
-  // unlock audio playback for subsequent async Kokoro synthesis.
+  // Must be called synchronously inside a user tap/click so iOS/iPadOS Safari & Android PWAs
+  // unlock audio playback for subsequent async SFX, Web Speech, and Kokoro synthesis.
   const unlockAudio = useCallback(() => {
+    unlockSoundEffects()
     try {
       if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
         audioCtxRef.current = createAudioContext()
       }
       const ctx = audioCtxRef.current
-      if (!ctx) return
+      if (ctx) {
+        if (ctx.state !== 'running') {
+          void ctx.resume().catch(() => {})
+        }
 
-      if (ctx.state === 'suspended') {
-        void ctx.resume()
+        const silentBuffer = ctx.createBuffer(1, 1, 22050)
+        const src = ctx.createBufferSource()
+        src.buffer = silentBuffer
+        src.connect(ctx.destination)
+        src.start(0)
       }
-
-      const silentBuffer = ctx.createBuffer(1, 1, 22050)
-      const src = ctx.createBufferSource()
-      src.buffer = silentBuffer
-      src.connect(ctx.destination)
-      src.start(0)
     } catch {
       // Ignore unlock errors; HTMLAudio fallback will still be attempted
     }
-  }, [])
 
-  const stopAudioPlayback = useCallback(() => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    // Prime Web Speech API on iOS/iPadOS Safari inside the user gesture
+    if (
+      supportsSystemSpeech &&
+      !speechPrimedRef.current &&
+      !window.speechSynthesis.speaking
+    ) {
+      speechPrimedRef.current = true
+      try {
+        const primer = new SpeechSynthesisUtterance('')
+        primer.volume = 0
+        window.speechSynthesis.speak(primer)
+      } catch {
+        // Ignore primer errors
+      }
+    }
+  }, [supportsSystemSpeech])
+
+  const stopAudioPlayback = useCallback((skipSpeechCancel = false) => {
+    if (speechTimerRef.current !== null) {
+      window.clearTimeout(speechTimerRef.current)
+      speechTimerRef.current = null
+    }
+    if (
+      !skipSpeechCancel &&
+      typeof window !== 'undefined' &&
+      'speechSynthesis' in window &&
+      (window.speechSynthesis.speaking || window.speechSynthesis.pending)
+    ) {
       window.speechSynthesis.cancel()
     }
     if (sourceNodeRef.current) {
@@ -159,7 +190,7 @@ export function useKokoroTTS() {
       const ctx = audioCtxRef.current
       if (ctx && ctx.state !== 'closed') {
         try {
-          if (ctx.state === 'suspended') {
+          if (ctx.state !== 'running') {
             await ctx.resume()
           }
           const arrayBuf = await blob.arrayBuffer()
@@ -309,7 +340,11 @@ export function useKokoroTTS() {
       const trimmed = text.trim()
       if (!trimmed) return
 
-      stopAudioPlayback()
+      const wasSpeakingSystem =
+        supportsSystemSpeech &&
+        (window.speechSynthesis.speaking || window.speechSynthesis.pending)
+
+      stopAudioPlayback(!wasSpeakingSystem)
       setError(null)
       const id = ++requestIdRef.current
 
@@ -334,25 +369,41 @@ export function useKokoroTTS() {
         return
       }
 
-      try {
-        const utterance = new SpeechSynthesisUtterance(trimmed)
-        utterance.lang = 'en-GB'
-        utterance.rate = 0.98
-        const ukVoice = pickBritishSystemVoice()
-        if (ukVoice) {
-          utterance.voice = ukVoice
+      const startUtterance = () => {
+        if (id !== requestIdRef.current) return
+        try {
+          if (window.speechSynthesis.paused) {
+            window.speechSynthesis.resume()
+          }
+          const utterance = new SpeechSynthesisUtterance(trimmed)
+          utterance.lang = 'en-GB'
+          utterance.rate = 0.98
+          const ukVoice = pickBritishSystemVoice()
+          if (ukVoice) {
+            utterance.voice = ukVoice
+          }
+          utterance.onend = () => {
+            if (id === requestIdRef.current) setIsSpeaking(false)
+          }
+          utterance.onerror = () => {
+            if (id === requestIdRef.current) setIsSpeaking(false)
+          }
+          setIsSpeaking(true)
+          window.speechSynthesis.speak(utterance)
+        } catch {
+          setIsSpeaking(false)
+          setError('Could not start browser speech playback.')
         }
-        utterance.onend = () => {
-          if (id === requestIdRef.current) setIsSpeaking(false)
-        }
-        utterance.onerror = () => {
-          if (id === requestIdRef.current) setIsSpeaking(false)
-        }
-        setIsSpeaking(true)
-        window.speechSynthesis.speak(utterance)
-      } catch {
-        setIsSpeaking(false)
-        setError('Could not start browser speech playback.')
+      }
+
+      // On iOS/iPadOS Safari, calling speak() immediately after cancel() can silently drop audio
+      if (wasSpeakingSystem) {
+        speechTimerRef.current = window.setTimeout(() => {
+          speechTimerRef.current = null
+          startUtterance()
+        }, 60)
+      } else {
+        startUtterance()
       }
     },
     [
