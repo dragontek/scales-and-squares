@@ -45,7 +45,7 @@ This document captures the architecture, product rules, and coding standards for
 - **Game Integrity (Ranked vs. Practice):**
   - **Ranked Solo (Online):** Counts on leaderboards; **Undo**, **AI Coach**, and **Eval** are disabled/hidden.
   - **Practice / Offline:** Unranked; **Undo**, **AI Coach**, and **UK Voice** are enabled.
-  - **Difficulty Lock:** Once at least 1 move is played in any game, difficulty (and play mode) must stay locked until the game finishes or the player starts a New Game.
+  - **Difficulty Selection:** Difficulty (and Practice vs. Ranked mode, defaulting to Practice) is chosen in the Tavern Hub before starting a game; no in-game difficulty selector is exposed.
   - **PvP Leaderboard Anti-Boosting (`server/routes.go`):**
     - Only **Quick Match** games are rated and recorded on PvP leaderboards; **Private Room Code** games and **Challenge the Winner** rematches are always friendly/unrated (`isRated: false`).
     - Resigning before **6 moves** (`minMovesForRatedResign`) aborts the game (`status: "abandoned"`, `endReason: "aborted"`) with no win, loss, or rating change.

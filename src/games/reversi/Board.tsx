@@ -74,7 +74,7 @@ export function ReversiBoard({
   const [history, setHistory] = useState<ReversiState[]>(() =>
     launchConfig?.startNew ? [] : (initialSaved?.history ?? []),
   )
-  const [difficulty, setDifficulty] = useState<ReversiDifficulty>(
+  const [difficulty] = useState<ReversiDifficulty>(
     () =>
       launchConfig?.startNew
         ? launchConfig.difficulty
@@ -82,7 +82,6 @@ export function ReversiBoard({
   )
   const [isAiThinking, setIsAiThinking] = useState(false)
   const isRanked = !online && matchKind === 'ranked'
-  const isMidGame = !online && history.length > 0 && !state.gameOver
 
   const onlineState = useMemo<ReversiState | null>(() => {
     if (!online?.game.stateJson) return null
@@ -403,26 +402,6 @@ export function ReversiBoard({
             />
           ) : (
             <div className="controls-bar">
-              <div className="tabletop-selectors">
-                <select
-                  value={difficulty}
-                  onChange={(e) =>
-                    setDifficulty(e.target.value as ReversiDifficulty)
-                  }
-                  disabled={isAiThinking || isMidGame}
-                  title={
-                    isMidGame
-                      ? 'Start a New Game to change difficulty'
-                      : undefined
-                  }
-                  aria-label="Reversi difficulty"
-                >
-                  <option value="easy">Easy</option>
-                  <option value="medium">Medium</option>
-                  <option value="hard">Hard</option>
-                </select>
-              </div>
-
               <div className="action-buttons">
                 {!isRanked && (
                   <button

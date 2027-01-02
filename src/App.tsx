@@ -1336,9 +1336,6 @@ function App() {
           (onlineGame.status === 'active' || onlineGame.status === 'waiting'),
       ))
 
-  const chessDifficultyLocked =
-    gameMode === 'ai' && snapshot.history.length > 0 && !status.isGameOver
-
   const hasSavedTabletopGame = {
     reversi: hasSavedBoardHistory('ss-reversi-state-v1'),
     connect4: hasSavedBoardHistory('ss-connect4-state-v1'),
@@ -1378,11 +1375,6 @@ function App() {
       <SettingsDrawer
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
-        difficulties={DIFFICULTIES}
-        difficultyId={difficultyId}
-        difficultyLocked={chessDifficultyLocked}
-        onDifficultyChange={setDifficultyId}
-        isEngineThinking={isEngineThinking}
         showNotation={showNotation}
         onShowNotationChange={setShowNotation}
         soundEffectsEnabled={soundEffectsEnabled}

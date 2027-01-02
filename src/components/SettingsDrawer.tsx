@@ -36,11 +36,6 @@ export interface DifficultyPreset {
 interface SettingsDrawerProps {
   open: boolean
   onClose: () => void
-  difficulties: DifficultyPreset[]
-  difficultyId: string
-  difficultyLocked: boolean
-  onDifficultyChange: (id: string) => void
-  isEngineThinking: boolean
   showNotation: boolean
   onShowNotationChange: (show: boolean) => void
   soundEffectsEnabled: boolean
@@ -85,11 +80,6 @@ interface SettingsDrawerProps {
 export function SettingsDrawer({
   open,
   onClose,
-  difficulties,
-  difficultyId,
-  difficultyLocked,
-  onDifficultyChange,
-  isEngineThinking,
   showNotation,
   onShowNotationChange,
   soundEffectsEnabled,
@@ -283,28 +273,6 @@ export function SettingsDrawer({
               <h2 className="text-xs font-semibold uppercase tracking-wider text-primary">
                 Board &amp; Audio
               </h2>
-
-              <label className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-muted-foreground">
-                  Chess Difficulty
-                </span>
-                <Select
-                  value={difficultyId}
-                  onChange={(e) => onDifficultyChange(e.target.value)}
-                  disabled={isEngineThinking || difficultyLocked}
-                >
-                  {difficulties.map((preset) => (
-                    <option key={preset.id} value={preset.id}>
-                      {preset.label}
-                    </option>
-                  ))}
-                </Select>
-                {difficultyLocked && (
-                  <small className="text-xs text-muted-foreground">
-                    Locked during an active game. Start a New Game to change.
-                  </small>
-                )}
-              </label>
 
               <div className="flex items-center justify-between gap-3">
                 <span className="text-sm text-foreground">
