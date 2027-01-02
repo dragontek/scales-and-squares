@@ -20,7 +20,12 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 )
 
-const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+const (
+	codeAlphabet               = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	minMovesForRatedResign     = 6
+	maxRatedGamesPerPairPerDay = 3
+	quickMatchRematchCooldown  = 5 * time.Minute
+)
 
 var allowedAiCategories = map[string]bool{
 	"beginner": true, "casual": true, "intermediate": true, "advanced": true, "master": true,
@@ -170,10 +175,65 @@ func upsertCategoryStat(app core.App, userID, displayName, category, outcome str
 	return rec, nil
 }
 
+func countGameMoves(game *core.Record) int {
+	var moves []any
+	if err := json.Unmarshal([]byte(game.GetString("movesJson")), &moves); err == nil && len(moves) > 0 {
+		return len(moves)
+	}
+	var state struct {
+		MoveCount int `json:"moveCount"`
+	}
+	if err := json.Unmarshal([]byte(game.GetString("stateJson")), &state); err == nil && state.MoveCount > 0 {
+		return state.MoveCount
+	}
+	return 0
+}
+
+func countRatedGamesBetweenToday(app core.App, userA, userB string) int {
+	if userA == "" || userB == "" {
+		return 0
+	}
+	since := time.Now().UTC().Add(-24 * time.Hour).Format(time.RFC3339)
+	recs, err := app.FindRecordsByFilter(
+		"games",
+		"status = 'completed' && isRated = true && lastMoveAt > {:since} && ((whiteId = {:a} && blackId = {:b}) || (whiteId = {:b} && blackId = {:a}))",
+		"",
+		maxRatedGamesPerPairPerDay+2,
+		0,
+		dbx.Params{"since": since, "a": userA, "b": userB},
+	)
+	if err != nil {
+		return 0
+	}
+	return len(recs)
+}
+
+func playedRecently(app core.App, userA, userB string, window time.Duration) bool {
+	if userA == "" || userB == "" {
+		return false
+	}
+	since := time.Now().UTC().Add(-window).Format(time.RFC3339)
+	rec, err := app.FindFirstRecordByFilter(
+		"games",
+		"lastMoveAt > {:since} && ((whiteId = {:a} && blackId = {:b}) || (whiteId = {:b} && blackId = {:a}))",
+		dbx.Params{"since": since, "a": userA, "b": userB},
+	)
+	return err == nil && rec != nil
+}
+
 func recordGameOutcome(app core.App, game *core.Record, winner string) {
+	// Only rated Quick Match games count toward Elo and PvP leaderboards
+	if !game.GetBool("isRated") {
+		return
+	}
 	whiteID := game.GetString("whiteId")
 	blackID := game.GetString("blackId")
-	if whiteID == "" || blackID == "" || (winner != "white" && winner != "black" && winner != "draw") {
+	if whiteID == "" || blackID == "" || whiteID == blackID || (winner != "white" && winner != "black" && winner != "draw") {
+		return
+	}
+	// Anti-boosting belt-and-suspenders: cap rated games per opponent pair per 24h
+	// (current game is already saved as completed, so allow up to maxRatedGamesPerPairPerDay)
+	if countRatedGamesBetweenToday(app, whiteID, blackID) > maxRatedGamesPerPairPerDay {
 		return
 	}
 
@@ -276,7 +336,8 @@ func registerGameRoutes(se *core.ServeEvent) {
 		rec.Set("turn", "w")
 		rec.Set("winner", "none")
 		rec.Set("endReason", "none")
-		rec.Set("isRated", body.IsRated)
+		// Private room-code matches are always friendly/unrated to prevent leaderboard boosting
+		rec.Set("isRated", false)
 		rec.Set("lastMoveAt", nowISO())
 
 		if err := app.Save(rec); err != nil {
@@ -418,6 +479,8 @@ func registerGameRoutes(se *core.ServeEvent) {
 		game.Set("turn", "w")
 		game.Set("winner", "none")
 		game.Set("endReason", "none")
+		// Rematches / spectator challenges are friendly/unrated
+		game.Set("isRated", false)
 		game.Set("lastMoveAt", nowISO())
 
 		if err := app.Save(game); err != nil {
@@ -455,7 +518,10 @@ func registerGameRoutes(se *core.ServeEvent) {
 			return di < dj
 		})
 
+		callerIP := strings.TrimSpace(e.RealIP())
+
 		var best *core.Record
+		var fallbackCooldown *core.Record
 		for _, opp := range candidates {
 			queuedAt, err := time.Parse(time.RFC3339, opp.GetString("queuedAt"))
 			waitSec := 0.0
@@ -467,9 +533,18 @@ func registerGameRoutes(se *core.ServeEvent) {
 				maxGap = 600.0
 			}
 			if math.Abs(float64(opp.GetInt("rating")-myRating)) <= maxGap {
+				if playedRecently(app, uid, opp.GetString("userId"), quickMatchRematchCooldown) {
+					if fallbackCooldown == nil {
+						fallbackCooldown = opp
+					}
+					continue
+				}
 				best = opp
 				break
 			}
+		}
+		if best == nil {
+			best = fallbackCooldown
 		}
 
 		if best != nil {
@@ -482,8 +557,14 @@ func registerGameRoutes(se *core.ServeEvent) {
 			coin, _ := rand.Int(rand.Reader, big.NewInt(2))
 			callerIsWhite := coin != nil && coin.Int64() == 0
 
+			oppID := best.GetString("userId")
+			oppIP := strings.TrimSpace(best.GetString("clientIp"))
+			sameIP := callerIP != "" && oppIP != "" && callerIP == oppIP
+			overDailyPairCap := countRatedGamesBetweenToday(app, uid, oppID) >= maxRatedGamesPerPairPerDay
+			isRated := !sameIP && !overDailyPairCap
+
 			whiteID, whiteName := uid, name
-			blackID, blackName := best.GetString("userId"), best.GetString("displayName")
+			blackID, blackName := oppID, best.GetString("displayName")
 			if !callerIsWhite {
 				whiteID, whiteName, blackID, blackName = blackID, blackName, whiteID, whiteName
 			}
@@ -503,7 +584,7 @@ func registerGameRoutes(se *core.ServeEvent) {
 			game.Set("turn", "w")
 			game.Set("winner", "none")
 			game.Set("endReason", "none")
-			game.Set("isRated", true)
+			game.Set("isRated", isRated)
 			game.Set("lastMoveAt", nowISO())
 
 			if err := app.Save(game); err != nil {
@@ -542,6 +623,7 @@ func registerGameRoutes(se *core.ServeEvent) {
 		rec.Set("status", "searching")
 		rec.Set("gameId", "")
 		rec.Set("queuedAt", nowISO())
+		rec.Set("clientIp", callerIP)
 
 		if err := app.Save(rec); err != nil {
 			return e.InternalServerError("failed to join queue", err)
@@ -848,6 +930,18 @@ func registerGameRoutes(se *core.ServeEvent) {
 			game.Set("endReason", "abandoned")
 			game.Set("lastMoveAt", nowISO())
 			_ = app.Save(game)
+			return e.JSON(http.StatusOK, map[string]any{"game": game})
+		}
+
+		// Anti-boosting: abort early resignations (< 6 moves) without awarding a win or rating
+		if countGameMoves(game) < minMovesForRatedResign {
+			game.Set("status", "abandoned")
+			game.Set("winner", "none")
+			game.Set("endReason", "aborted")
+			game.Set("lastMoveAt", nowISO())
+			if err := app.Save(game); err != nil {
+				return e.InternalServerError("failed to abort game", err)
+			}
 			return e.JSON(http.StatusOK, map[string]any{"game": game})
 		}
 

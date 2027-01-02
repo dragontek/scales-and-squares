@@ -224,7 +224,14 @@ function getPvpGameStatus(
     }
   }
   if (game.status === 'abandoned') {
-    return { tone: 'draw', text: 'Room closed', isGameOver: true }
+    return {
+      tone: 'draw',
+      text:
+        game.endReason === 'aborted'
+          ? 'Game aborted (too few moves — unrated)'
+          : 'Room closed',
+      isGameOver: true,
+    }
   }
   if (game.status === 'completed') {
     if (game.winner === 'draw') {
@@ -1745,6 +1752,18 @@ function App() {
                   <span className="status-dot" aria-hidden="true" />
                   <span>{status.text}</span>
                 </span>
+                {gameMode === 'pvp' && onlineGame && (
+                  <span
+                    className="eval-badge"
+                    title={
+                      onlineGame.isRated
+                        ? 'Counts toward PvP Elo & Leaderboard'
+                        : 'Friendly unrated match (does not affect leaderboard)'
+                    }
+                  >
+                    {onlineGame.isRated ? 'Rated' : 'Friendly'}
+                  </span>
+                )}
                 {gameMode === 'ai' && !isChessRanked && (
                   <span
                     className="eval-badge"

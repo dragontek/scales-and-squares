@@ -62,7 +62,7 @@ func ensureSchema(app core.App) error {
 	}
 
 	// 3. matchmaking_queue collection
-	if _, err := app.FindCollectionByNameOrId("matchmaking_queue"); err != nil {
+	if qCol, err := app.FindCollectionByNameOrId("matchmaking_queue"); err != nil {
 		col := core.NewBaseCollection("matchmaking_queue")
 		col.ListRule = types.Pointer(`@request.auth.id = userId`)
 		col.ViewRule = types.Pointer(`@request.auth.id = userId`)
@@ -75,11 +75,18 @@ func ensureSchema(app core.App) error {
 			&core.TextField{Name: "status", Max: 16, Required: true},
 			&core.TextField{Name: "gameId", Max: 64},
 			&core.TextField{Name: "queuedAt", Max: 40, Required: true},
+			&core.TextField{Name: "clientIp", Max: 64, Hidden: true},
 		)
 		col.AddIndex("idx_queue_user", true, "userId", "")
 		col.AddIndex("idx_queue_status", false, "status,gameType", "")
 		if err := app.Save(col); err != nil {
 			return err
+		}
+	} else if qCol != nil {
+		if ensureField(qCol, &core.TextField{Name: "clientIp", Max: 64, Hidden: true}) {
+			if err := app.Save(qCol); err != nil {
+				return err
+			}
 		}
 	}
 

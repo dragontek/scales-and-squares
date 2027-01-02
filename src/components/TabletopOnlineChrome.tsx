@@ -25,7 +25,9 @@ export function getOnlineTabletopStatus(
     return 'Waiting for opponent to join...'
   }
   if (game.status === 'abandoned') {
-    return 'Room closed'
+    return game.endReason === 'aborted'
+      ? 'Game aborted (too few moves — unrated)'
+      : 'Room closed'
   }
   if (game.status === 'completed') {
     if (game.winner === 'draw') {
@@ -146,6 +148,7 @@ export function OnlineControlsBar({
         {myRole === 'spectator'
           ? 'Spectating live'
           : `Playing as ${myColor === 'b' ? seat2Label : seat1Label}`}
+        {game.isRated ? ' · Rated' : ' · Friendly (Unrated)'}
         {spectators.length > 0 ? ` · ${spectators.length} watching` : ''}
       </span>
     </div>
