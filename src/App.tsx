@@ -30,6 +30,10 @@ import {
 } from './hooks/useMultiplayerGame'
 import { readStorage, writeStorage } from './lib/storage'
 import {
+  pullCloudSessionsIntoLocal,
+  syncSessionToCloud,
+} from './lib/cloudSessions'
+import {
   isSoundEffectsEnabled,
   playSoundEffect,
   setSoundEffectsEnabled,
@@ -325,6 +329,9 @@ function hasSavedBoardHistory(storageKey: string): boolean {
 
 interface PersistedChessAi {
   moves: string[]
+  difficultyId?: string
+  matchKind?: SoloMatchKind
+  updatedAt?: number
 }
 
 function loadSavedChessGame(): Chess {
@@ -425,6 +432,7 @@ function App() {
     nonce: number
   } | null>(null)
   const [evalLabel, setEvalLabel] = useState<string>('0.0')
+  const [cloudSyncTick, setCloudSyncTick] = useState(0)
   const [networkOnline, setNetworkOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   )
@@ -692,13 +700,76 @@ function App() {
     }
   }, [])
 
-  const syncFromGame = useCallback(() => {
-    const game = gameRef.current!
-    setSnapshot(createSnapshot(game))
-    writeStorage<PersistedChessAi>(CHESS_AI_STORAGE_KEY, {
-      moves: game.history(),
-    })
-  }, [])
+  const syncFromGame = useCallback(
+    (skipCloudSync = false) => {
+      const game = gameRef.current!
+      const nextSnap = createSnapshot(game)
+      setSnapshot(nextSnap)
+      const moves = game.history()
+      const now = Date.now()
+      const payload: PersistedChessAi = {
+        moves,
+        difficultyId,
+        matchKind: activeChessMatchKind,
+        updatedAt: now,
+      }
+      writeStorage<PersistedChessAi>(CHESS_AI_STORAGE_KEY, payload)
+      if (!skipCloudSync) {
+        const active = moves.length > 0 && !game.isGameOver()
+        syncSessionToCloud(
+          'chess',
+          active
+            ? {
+                moves,
+                difficultyId,
+                matchKind: activeChessMatchKind,
+              }
+            : null,
+          !active,
+        )
+      }
+    },
+    [activeChessMatchKind, difficultyId],
+  )
+
+  // Pull cross-device saved solo sessions from the user's PocketBase profile when online
+  useEffect(() => {
+    if (!effectiveOnline || !userId) return
+    let cancelled = false
+
+    const syncFromCloud = async () => {
+      const updated = await pullCloudSessionsIntoLocal()
+      if (cancelled || updated.length === 0) return
+
+      if (updated.includes('chess') && screen === 'start') {
+        const saved = readStorage<PersistedChessAi | null>(
+          CHESS_AI_STORAGE_KEY,
+          null,
+        )
+        gameRef.current = loadSavedChessGame()
+        if (saved?.difficultyId) {
+          setDifficultyId(saved.difficultyId)
+        }
+        if (saved?.matchKind) {
+          setActiveChessMatchKind(saved.matchKind)
+        }
+        setSnapshot(createSnapshot(gameRef.current))
+      }
+      setCloudSyncTick((t) => t + 1)
+    }
+
+    void syncFromCloud()
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void syncFromCloud()
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => {
+      cancelled = true
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [effectiveOnline, screen, userId])
 
   const clearSelection = useCallback(() => {
     setSelectedSquare(null)
@@ -1424,17 +1495,22 @@ function App() {
     (gameMode === 'ai' && snapshot.history.length > 0 && !status.isGameOver) ||
     activeOnlineGameType === 'chess'
 
-  const hasSavedTabletopGame = {
-    reversi:
-      hasSavedBoardHistory('ss-reversi-state-v1') ||
-      activeOnlineGameType === 'reversi',
-    connect4:
-      hasSavedBoardHistory('ss-connect4-state-v1') ||
-      activeOnlineGameType === 'connect4',
-    checkers:
-      hasSavedBoardHistory('ss-checkers-state-v1') ||
-      activeOnlineGameType === 'checkers',
-  }
+  const hasSavedTabletopGame = useMemo(
+    () => ({
+      reversi:
+        hasSavedBoardHistory('ss-reversi-state-v1') ||
+        activeOnlineGameType === 'reversi',
+      connect4:
+        hasSavedBoardHistory('ss-connect4-state-v1') ||
+        activeOnlineGameType === 'connect4',
+      checkers:
+        hasSavedBoardHistory('ss-checkers-state-v1') ||
+        activeOnlineGameType === 'checkers',
+    }),
+    // Re-evaluate whenever returning to Hub or after cloud sync completes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeOnlineGameType, cloudSyncTick, screen],
+  )
 
   return (
     <>

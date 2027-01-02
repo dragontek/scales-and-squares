@@ -21,6 +21,7 @@ import {
 } from './engine'
 import type { CheckersDifficulty } from './ai'
 import { readStorage, removeStorage, writeStorage } from '../../lib/storage'
+import { syncSessionToCloud } from '../../lib/cloudSessions'
 import { playSoundEffect } from '../../lib/soundEffects'
 import {
   getOnlineTabletopStatus,
@@ -36,6 +37,7 @@ interface PersistedCheckers {
   history: CheckersState[]
   difficulty: CheckersDifficulty
   matchKind?: 'ranked' | 'practice'
+  updatedAt?: number
 }
 
 function loadCheckersState(): PersistedCheckers | null {
@@ -128,13 +130,31 @@ export function CheckersBoard({
   }, [displayState.gameOver, online])
 
   useEffect(() => {
-    writeStorage<PersistedCheckers>(CHECKERS_STORAGE_KEY, {
+    const trimmedHistory = history.slice(-80)
+    const payload: PersistedCheckers = {
       state,
-      history: history.slice(-80),
+      history: trimmedHistory,
       difficulty,
       matchKind: activeMatchKind,
-    })
-  }, [activeMatchKind, difficulty, history, state])
+      updatedAt: Date.now(),
+    }
+    writeStorage<PersistedCheckers>(CHECKERS_STORAGE_KEY, payload)
+    if (!online) {
+      const active = trimmedHistory.length > 0 && !state.gameOver
+      syncSessionToCloud(
+        'checkers',
+        active
+          ? {
+              state,
+              history: trimmedHistory,
+              difficulty,
+              matchKind: activeMatchKind,
+            }
+          : null,
+        state.gameOver,
+      )
+    }
+  }, [activeMatchKind, difficulty, history, online, state])
 
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)
@@ -327,6 +347,7 @@ export function CheckersBoard({
     setHistory([])
     setState(createInitialCheckersState())
     removeStorage(CHECKERS_STORAGE_KEY)
+    syncSessionToCloud('checkers', null, true)
     onBackToHub()
   }, [onBackToHub])
 

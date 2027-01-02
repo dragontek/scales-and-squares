@@ -23,6 +23,7 @@ func ensureSchema(app core.App) error {
 		changed = ensureField(usersCol, &core.NumberField{Name: "losses", OnlyInt: true}) || changed
 		changed = ensureField(usersCol, &core.NumberField{Name: "draws", OnlyInt: true}) || changed
 		changed = ensureField(usersCol, &core.NumberField{Name: "gamesPlayed", OnlyInt: true}) || changed
+		changed = ensureField(usersCol, &core.TextField{Name: "savedSessionsJson"}) || changed
 		if changed {
 			if err := app.Save(usersCol); err != nil {
 				return err

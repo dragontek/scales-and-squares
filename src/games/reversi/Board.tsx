@@ -20,6 +20,7 @@ import {
 } from './engine'
 import type { ReversiDifficulty } from './ai'
 import { readStorage, removeStorage, writeStorage } from '../../lib/storage'
+import { syncSessionToCloud } from '../../lib/cloudSessions'
 import { playSoundEffect } from '../../lib/soundEffects'
 import {
   getOnlineTabletopStatus,
@@ -35,6 +36,7 @@ interface PersistedReversi {
   history: ReversiState[]
   difficulty: ReversiDifficulty
   matchKind?: 'ranked' | 'practice'
+  updatedAt?: number
 }
 
 function loadReversiState(): PersistedReversi | null {
@@ -123,13 +125,31 @@ export function ReversiBoard({
   }, [displayState.gameOver, online])
 
   useEffect(() => {
-    writeStorage<PersistedReversi>(REVERSI_STORAGE_KEY, {
+    const trimmedHistory = history.slice(-64)
+    const payload: PersistedReversi = {
       state,
-      history: history.slice(-64),
+      history: trimmedHistory,
       difficulty,
       matchKind: activeMatchKind,
-    })
-  }, [activeMatchKind, difficulty, history, state])
+      updatedAt: Date.now(),
+    }
+    writeStorage<PersistedReversi>(REVERSI_STORAGE_KEY, payload)
+    if (!online) {
+      const active = trimmedHistory.length > 0 && !state.gameOver
+      syncSessionToCloud(
+        'reversi',
+        active
+          ? {
+              state,
+              history: trimmedHistory,
+              difficulty,
+              matchKind: activeMatchKind,
+            }
+          : null,
+        state.gameOver,
+      )
+    }
+  }, [activeMatchKind, difficulty, history, online, state])
 
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)
@@ -285,6 +305,7 @@ export function ReversiBoard({
     setHistory([])
     setState(createInitialReversiState())
     removeStorage(REVERSI_STORAGE_KEY)
+    syncSessionToCloud('reversi', null, true)
     onBackToHub()
   }, [onBackToHub])
 

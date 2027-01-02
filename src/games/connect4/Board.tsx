@@ -19,6 +19,7 @@ import {
 } from './engine'
 import type { Connect4Difficulty } from './ai'
 import { readStorage, removeStorage, writeStorage } from '../../lib/storage'
+import { syncSessionToCloud } from '../../lib/cloudSessions'
 import { playSoundEffect } from '../../lib/soundEffects'
 import {
   getOnlineTabletopStatus,
@@ -34,6 +35,7 @@ interface PersistedConnect4 {
   history: Connect4State[]
   difficulty: Connect4Difficulty
   matchKind?: 'ranked' | 'practice'
+  updatedAt?: number
 }
 
 function loadConnect4State(): PersistedConnect4 | null {
@@ -126,13 +128,31 @@ export function Connect4Board({
   }, [displayState.gameOver, online])
 
   useEffect(() => {
-    writeStorage<PersistedConnect4>(CONNECT4_STORAGE_KEY, {
+    const trimmedHistory = history.slice(-42)
+    const payload: PersistedConnect4 = {
       state,
-      history: history.slice(-42),
+      history: trimmedHistory,
       difficulty,
       matchKind: activeMatchKind,
-    })
-  }, [activeMatchKind, difficulty, history, state])
+      updatedAt: Date.now(),
+    }
+    writeStorage<PersistedConnect4>(CONNECT4_STORAGE_KEY, payload)
+    if (!online) {
+      const active = trimmedHistory.length > 0 && !state.gameOver
+      syncSessionToCloud(
+        'connect4',
+        active
+          ? {
+              state,
+              history: trimmedHistory,
+              difficulty,
+              matchKind: activeMatchKind,
+            }
+          : null,
+        state.gameOver,
+      )
+    }
+  }, [activeMatchKind, difficulty, history, online, state])
 
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)
@@ -264,6 +284,7 @@ export function Connect4Board({
     setHistory([])
     setState(createInitialConnect4State())
     removeStorage(CONNECT4_STORAGE_KEY)
+    syncSessionToCloud('connect4', null, true)
     onBackToHub()
   }, [onBackToHub])
 

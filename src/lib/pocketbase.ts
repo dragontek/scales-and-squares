@@ -51,6 +51,7 @@ export interface UserProfileRecord extends RecordModel {
   draws: number
   rating: number
   gamesPlayed: number
+  savedSessionsJson?: string
 }
 
 export interface LeaderboardStatRow extends RecordModel {
