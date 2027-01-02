@@ -479,6 +479,9 @@ function App() {
     engine: ttsEngine,
     setEngine: setTtsEngine,
     kokoroDtype,
+    systemVoices,
+    systemVoiceUri,
+    setSystemVoiceUri,
     status: ttsStatus,
     progress: ttsProgress,
     progressText: ttsProgressText,
@@ -1399,8 +1402,14 @@ function App() {
         ttsError={ttsError}
         isSpeaking={isSpeaking}
         ttsVoice={ttsVoice}
+        systemVoices={systemVoices}
+        systemVoiceUri={systemVoiceUri}
         autoSpeak={autoSpeak}
         onTtsVoiceChange={setTtsVoice}
+        onSystemVoiceChange={setSystemVoiceUri}
+        onTestVoice={() =>
+          speak('Welcome to Scales and Squares! Ready for a fine match?')
+        }
         onAutoSpeakChange={setAutoSpeak}
         onLoadTTS={loadTTS}
         onUnloadTTS={unloadTTS}

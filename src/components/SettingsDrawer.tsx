@@ -7,6 +7,7 @@ import {
 import {
   KOKORO_VOICES,
   type KokoroVoiceId,
+  type SystemVoiceOption,
   type TTSEngine,
   type TTSStatus,
 } from '../hooks/useKokoroTTS'
@@ -53,8 +54,12 @@ interface SettingsDrawerProps {
   ttsError: string | null
   isSpeaking: boolean
   ttsVoice: KokoroVoiceId
+  systemVoices: SystemVoiceOption[]
+  systemVoiceUri: string
   autoSpeak: boolean
   onTtsVoiceChange: (voice: KokoroVoiceId) => void
+  onSystemVoiceChange: (uri: string) => void
+  onTestVoice: () => void
   onAutoSpeakChange: (enabled: boolean) => void
   onLoadTTS: () => void
   onUnloadTTS: () => void
@@ -97,8 +102,12 @@ export function SettingsDrawer({
   ttsError,
   isSpeaking,
   ttsVoice,
+  systemVoices,
+  systemVoiceUri,
   autoSpeak,
   onTtsVoiceChange,
+  onSystemVoiceChange,
+  onTestVoice,
   onAutoSpeakChange,
   onLoadTTS,
   onUnloadTTS,
@@ -474,22 +483,78 @@ export function SettingsDrawer({
                 </div>
               )}
 
+              {ttsEngine === 'system' && (
+                <>
+                  <label className="drawer-field">
+                    <span>System Voice</span>
+                    <select
+                      value={systemVoiceUri}
+                      onChange={(e) => onSystemVoiceChange(e.target.value)}
+                    >
+                      <option value="">Auto (Best UK Voice)</option>
+                      {systemVoices.some((v) => v.isUK) && (
+                        <optgroup label="British English (UK)">
+                          {systemVoices
+                            .filter((v) => v.isUK)
+                            .map((v) => (
+                              <option key={v.uri} value={v.uri}>
+                                {v.name}
+                              </option>
+                            ))}
+                        </optgroup>
+                      )}
+                      {systemVoices.some((v) => !v.isUK) && (
+                        <optgroup label="Other English Voices">
+                          {systemVoices
+                            .filter((v) => !v.isUK)
+                            .map((v) => (
+                              <option key={v.uri} value={v.uri}>
+                                {v.name} ({v.lang})
+                              </option>
+                            ))}
+                        </optgroup>
+                      )}
+                    </select>
+                  </label>
+                  <div className="tts-actions">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={onTestVoice}
+                    >
+                      🔊 Test Voice
+                    </button>
+                  </div>
+                </>
+              )}
+
               {ttsEngine === 'kokoro' && ttsStatus === 'ready' && (
-                <label className="drawer-field">
-                  <span>Kokoro Voice</span>
-                  <select
-                    value={ttsVoice}
-                    onChange={(e) =>
-                      onTtsVoiceChange(e.target.value as KokoroVoiceId)
-                    }
-                  >
-                    {KOKORO_VOICES.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <>
+                  <label className="drawer-field">
+                    <span>Kokoro Voice</span>
+                    <select
+                      value={ttsVoice}
+                      onChange={(e) =>
+                        onTtsVoiceChange(e.target.value as KokoroVoiceId)
+                      }
+                    >
+                      {KOKORO_VOICES.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="tts-actions">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={onTestVoice}
+                    >
+                      🔊 Test Voice
+                    </button>
+                  </div>
+                </>
               )}
 
               <label className="drawer-toggle">

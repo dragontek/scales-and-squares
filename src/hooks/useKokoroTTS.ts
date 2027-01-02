@@ -21,6 +21,53 @@ export interface KokoroVoiceOption {
   label: string
 }
 
+export interface SystemVoiceOption {
+  uri: string
+  name: string
+  lang: string
+  isUK: boolean
+}
+
+const SYSTEM_VOICE_STORAGE_KEY = 'ss-system-voice-uri-v1'
+
+function readSavedSystemVoiceUri(): string {
+  try {
+    return localStorage.getItem(SYSTEM_VOICE_STORAGE_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+function listEnglishSystemVoices(): SystemVoiceOption[] {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return []
+  }
+  const voices = window.speechSynthesis.getVoices()
+  if (!voices.length) return []
+
+  const seen = new Set<string>()
+  const english: SystemVoiceOption[] = []
+  for (const v of voices) {
+    const langNorm = v.lang.toLowerCase().replace('_', '-')
+    if (!langNorm.startsWith('en')) continue
+    const uri = v.voiceURI || `${v.name}::${v.lang}`
+    if (seen.has(uri)) continue
+    seen.add(uri)
+    english.push({
+      uri,
+      name: v.name,
+      lang: v.lang,
+      isUK: langNorm.startsWith('en-gb'),
+    })
+  }
+
+  english.sort((a, b) => {
+    if (a.isUK !== b.isUK) return a.isUK ? -1 : 1
+    return a.name.localeCompare(b.name)
+  })
+  return english
+}
+
 export const KOKORO_VOICES: KokoroVoiceOption[] = [
   { id: 'bm_george', label: 'George (UK Male)' },
   { id: 'bf_emma', label: 'Emma (UK Female)' },
@@ -92,16 +139,38 @@ export function useKokoroTTS() {
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [isSynthesizing, setIsSynthesizing] = useState(false)
   const [voice, setVoice] = useState<KokoroVoiceId>('bm_george')
+  const [systemVoices, setSystemVoices] = useState<SystemVoiceOption[]>(() =>
+    listEnglishSystemVoices(),
+  )
+  const [systemVoiceUri, setSystemVoiceUriState] = useState<string>(() =>
+    readSavedSystemVoiceUri(),
+  )
   const [autoSpeak, setAutoSpeak] = useState(false)
+
+  const setSystemVoiceUri = useCallback((uri: string) => {
+    setSystemVoiceUriState(uri)
+    try {
+      localStorage.setItem(SYSTEM_VOICE_STORAGE_KEY, uri)
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [])
 
   const supportsSystemSpeech =
     typeof window !== 'undefined' && 'speechSynthesis' in window
   const kokoroDtype: 'q4' | 'q8' = isMobileOrIPad() ? 'q4' : 'q8'
 
-  // Prime system voice list on browsers that populate getVoices() asynchronously
+  // Prime system voice list and react when browsers populate getVoices() asynchronously
   useEffect(() => {
     if (!supportsSystemSpeech) return
-    window.speechSynthesis.getVoices()
+    const refresh = () => {
+      setSystemVoices(listEnglishSystemVoices())
+    }
+    refresh()
+    window.speechSynthesis.addEventListener?.('voiceschanged', refresh)
+    return () => {
+      window.speechSynthesis.removeEventListener?.('voiceschanged', refresh)
+    }
   }, [supportsSystemSpeech])
 
   // Must be called synchronously inside a user tap/click so iOS/iPadOS Safari & Android PWAs
@@ -376,11 +445,20 @@ export function useKokoroTTS() {
             window.speechSynthesis.resume()
           }
           const utterance = new SpeechSynthesisUtterance(trimmed)
-          utterance.lang = 'en-GB'
           utterance.rate = 0.98
-          const ukVoice = pickBritishSystemVoice()
-          if (ukVoice) {
-            utterance.voice = ukVoice
+          const allVoices = window.speechSynthesis.getVoices()
+          const selectedVoice = systemVoiceUri
+            ? allVoices.find(
+                (v) =>
+                  (v.voiceURI || `${v.name}::${v.lang}`) === systemVoiceUri,
+              ) ?? null
+            : null
+          const chosenVoice = selectedVoice ?? pickBritishSystemVoice()
+          if (chosenVoice) {
+            utterance.voice = chosenVoice
+            utterance.lang = chosenVoice.lang || 'en-GB'
+          } else {
+            utterance.lang = 'en-GB'
           }
           utterance.onend = () => {
             if (id === requestIdRef.current) setIsSpeaking(false)
@@ -411,6 +489,7 @@ export function useKokoroTTS() {
       status,
       stopAudioPlayback,
       supportsSystemSpeech,
+      systemVoiceUri,
       unlockAudio,
       voice,
     ],
@@ -421,6 +500,9 @@ export function useKokoroTTS() {
     setEngine,
     kokoroDtype,
     supportsSystemSpeech,
+    systemVoices,
+    systemVoiceUri,
+    setSystemVoiceUri,
     status,
     progress,
     progressText,
