@@ -314,31 +314,40 @@ export function StartScreen({
         onDismiss={onDismissInstall}
       />
 
-      {/* Compact 4-Game Tab Bar */}
-      <section className="hub-game-tabs" role="tablist" aria-label="Choose a game">
-        {GAMES.map((game) => {
-          const GameIcon = game.Icon
-          const isSelected = selectedGame === game.id
-          return (
-            <button
-              key={game.id}
-              type="button"
-              role="tab"
-              aria-selected={isSelected}
-              className={`hub-game-tab ${isSelected ? 'hub-game-tab-active' : ''}`}
-              onClick={() => onSelectGame(game.id)}
-            >
-              <GameIcon
-                className={`h-5 w-5 ${isSelected ? 'text-primary' : 'text-muted-foreground'}`}
-                aria-hidden="true"
-              />
-              <span className="hub-game-tab-name">{game.name}</span>
-            </button>
-          )
-        })}
-      </section>
+      {/* Responsive Hub Layout: stacked on mobile, sidebar + stage on iPad/laptop */}
+      <div className="hub-layout">
+        {/* 4-Game Selector (4-up bar on mobile, vertical rail on iPad/laptop) */}
+        <section
+          className="hub-game-tabs"
+          role="tablist"
+          aria-label="Choose a game"
+        >
+          {GAMES.map((game) => {
+            const GameIcon = game.Icon
+            const isSelected = selectedGame === game.id
+            return (
+              <button
+                key={game.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                className={`hub-game-tab ${isSelected ? 'hub-game-tab-active' : ''}`}
+                onClick={() => onSelectGame(game.id)}
+              >
+                <GameIcon
+                  className={`hub-game-tab-svg ${isSelected ? 'text-primary' : 'text-muted-foreground'}`}
+                  aria-hidden="true"
+                />
+                <span className="hub-game-tab-copy">
+                  <span className="hub-game-tab-name">{game.name}</span>
+                  <span className="hub-game-tab-sub">{game.subtitle}</span>
+                </span>
+              </button>
+            )
+          })}
+        </section>
 
-      {/* Single Focused Action Card for the Selected Game */}
+        {/* Single Focused Action Card for the Selected Game */}
       <section
         className="hub-focus-card"
         aria-label={`${activeGameMeta.name} lobby`}
@@ -750,7 +759,8 @@ export function StartScreen({
             )}
           </div>
         )}
-      </section>
+        </section>
+      </div>
 
       {/* Sign In / Create Account Modal (native <dialog>) */}
       <TavernDialog
