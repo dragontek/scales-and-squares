@@ -25,7 +25,6 @@ interface PersistedReversi {
   state: ReversiState
   history: ReversiState[]
   difficulty: ReversiDifficulty
-  playMode: 'ai' | 'local'
 }
 
 function loadReversiState(): PersistedReversi | null {
@@ -46,7 +45,6 @@ interface ReversiBoardProps {
   online?: TabletopOnlineProps | null
   launchConfig?: {
     difficulty: ReversiDifficulty
-    playMode: 'ai' | 'local'
     startNew: boolean
     nonce: number
   } | null
@@ -83,14 +81,8 @@ export function ReversiBoard({
         ? launchConfig.difficulty
         : (initialSaved?.difficulty ?? launchConfig?.difficulty ?? 'medium'),
   )
-  const [playMode, setPlayMode] = useState<'ai' | 'local'>(
-    () =>
-      launchConfig?.startNew
-        ? launchConfig.playMode
-        : (initialSaved?.playMode ?? launchConfig?.playMode ?? 'ai'),
-  )
   const [isAiThinking, setIsAiThinking] = useState(false)
-  const isRanked = !online && matchKind === 'ranked' && playMode === 'ai'
+  const isRanked = !online && matchKind === 'ranked'
   const isMidGame = !online && history.length > 0 && !state.gameOver
 
   const onlineState = useMemo<ReversiState | null>(() => {
@@ -123,9 +115,8 @@ export function ReversiBoard({
       state,
       history: history.slice(-64),
       difficulty,
-      playMode,
     })
-  }, [difficulty, history, playMode, state])
+  }, [difficulty, history, state])
 
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)
@@ -163,7 +154,7 @@ export function ReversiBoard({
 
   // Trigger AI move whenever it is White's turn in vs-Computer mode
   useEffect(() => {
-    if (online || playMode !== 'ai' || state.gameOver || state.turn !== 'W') return
+    if (online || state.gameOver || state.turn !== 'W') return
     const worker = workerRef.current
     if (!worker) return
 
@@ -181,7 +172,7 @@ export function ReversiBoard({
     return () => {
       window.clearTimeout(timer)
     }
-  }, [difficulty, playMode, state.board, state.gameOver, state.turn])
+  }, [difficulty, state.board, state.gameOver, state.turn])
 
   // Notify hub when a Ranked AI match completes
   useEffect(() => {
@@ -238,7 +229,7 @@ export function ReversiBoard({
         return
       }
       if (state.gameOver || isAiThinking) return
-      if (playMode === 'ai' && state.turn !== 'B') return
+      if (state.turn !== 'B') return
 
       const next = applyReversiMove(state, row, col)
       if (!next) return
@@ -247,7 +238,7 @@ export function ReversiBoard({
       setHistory((prev) => [...prev, state])
       setState(next)
     },
-    [canOnlineMove, isAiThinking, online, playMode, state, validMoveSet],
+    [canOnlineMove, isAiThinking, online, state, validMoveSet],
   )
 
   const handleUndo = useCallback(() => {
@@ -256,14 +247,7 @@ export function ReversiBoard({
     setIsAiThinking(false)
     reportedRef.current = false
 
-    if (playMode === 'local') {
-      const previous = history[history.length - 1]
-      setHistory((prev) => prev.slice(0, -1))
-      setState(previous)
-      return
-    }
-
-    // In AI mode, pop back to the last Black (human) turn
+    // Pop back to the last Black (human) turn
     let targetIdx = history.length - 1
     while (targetIdx > 0 && history[targetIdx].turn !== 'B') {
       targetIdx -= 1
@@ -271,7 +255,7 @@ export function ReversiBoard({
     const previous = history[targetIdx]
     setHistory((prev) => prev.slice(0, targetIdx))
     setState(previous)
-  }, [history, playMode])
+  }, [history])
 
   const handleNewGame = useCallback(() => {
     requestIdRef.current += 1
@@ -287,20 +271,14 @@ export function ReversiBoard({
     ? state.winner === 'draw'
       ? `Draw — ${counts.black} to ${counts.white}`
       : state.winner === 'B'
-        ? playMode === 'ai'
-          ? `Victory! Black wins ${counts.black}–${counts.white}`
-          : `Black wins ${counts.black}–${counts.white}!`
-        : playMode === 'ai'
-          ? `House wins ${counts.white}–${counts.black}`
-          : `White wins ${counts.white}–${counts.black}!`
+        ? `Victory! Black wins ${counts.black}–${counts.white}`
+        : `House wins ${counts.white}–${counts.black}`
     : isAiThinking
       ? 'House is thinking...'
       : state.passedBy
         ? `${state.passedBy === 'B' ? 'Black' : 'White'} had no moves — ${state.turn === 'B' ? 'Black' : 'White'} plays again`
         : state.turn === 'B'
-          ? playMode === 'ai'
-            ? 'Your turn (Black)'
-            : 'Black to move'
+          ? 'Your turn (Black)'
           : 'White to move'
 
   return (
@@ -323,7 +301,7 @@ export function ReversiBoard({
             <p className="subtitle">
               {online
                 ? `${online.game.whiteName} vs. ${online.game.blackName ?? 'Waiting...'}`
-                : `Scales & Squares · ${playMode === 'ai' ? `vs. House (${difficulty})` : 'Pass & Play'}`}
+                : `Scales & Squares · vs. House (${difficulty})`}
             </p>
           </div>
         </div>
@@ -347,11 +325,7 @@ export function ReversiBoard({
             </>
           ) : (
             <span className={`pill ${isRanked ? 'pill-ok' : 'pill-offline'}`}>
-              {playMode === 'local'
-                ? '2P Local'
-                : isRanked
-                  ? 'Ranked'
-                  : 'Practice'}
+              {isRanked ? 'Ranked' : 'Practice'}
             </span>
           )}
           <Button variant="ghost" size="sm" onClick={onOpenTutorial}>
@@ -402,7 +376,7 @@ export function ReversiBoard({
                     ? canOnlineMove && validMoveSet.has(key)
                     : validMoveSet.has(key) &&
                       !isAiThinking &&
-                      (playMode === 'local' || displayState.turn === 'B')
+                      displayState.turn === 'B'
                   const isLast =
                     displayState.lastMove?.row === r &&
                     displayState.lastMove?.col === c
@@ -440,42 +414,22 @@ export function ReversiBoard({
             <div className="controls-bar">
               <div className="tabletop-selectors">
                 <select
-                  value={playMode}
-                  onChange={(e) => {
-                    setPlayMode(e.target.value as 'ai' | 'local')
-                    handleNewGame()
-                  }}
-                  disabled={isMidGame}
+                  value={difficulty}
+                  onChange={(e) =>
+                    setDifficulty(e.target.value as ReversiDifficulty)
+                  }
+                  disabled={isAiThinking || isMidGame}
                   title={
                     isMidGame
-                      ? 'Start a New Game to change mode'
+                      ? 'Start a New Game to change difficulty'
                       : undefined
                   }
-                  aria-label="Play mode"
+                  aria-label="Reversi difficulty"
                 >
-                  <option value="ai">vs. Computer</option>
-                  <option value="local">Pass &amp; Play (2P)</option>
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="hard">Hard</option>
                 </select>
-
-                {playMode === 'ai' && (
-                  <select
-                    value={difficulty}
-                    onChange={(e) =>
-                      setDifficulty(e.target.value as ReversiDifficulty)
-                    }
-                    disabled={isAiThinking || isMidGame}
-                    title={
-                      isMidGame
-                        ? 'Start a New Game to change difficulty'
-                        : undefined
-                    }
-                    aria-label="Reversi difficulty"
-                  >
-                    <option value="easy">Easy</option>
-                    <option value="medium">Medium</option>
-                    <option value="hard">Hard</option>
-                  </select>
-                )}
               </div>
 
               <div className="action-buttons">

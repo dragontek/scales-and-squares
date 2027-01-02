@@ -39,7 +39,6 @@ import {
   type SoloMatchKind,
   StartScreen,
   type TabletopDifficulty,
-  type TabletopPlayMode,
 } from './components/StartScreen'
 import { ShareRoomModal } from './components/ShareRoomModal'
 import { HowToPlayModal } from './components/HowToPlayModal'
@@ -305,7 +304,6 @@ interface PersistedAppState {
   soloMatchKind: SoloMatchKind
   activeChessMatchKind: SoloMatchKind
   tabletopDifficulty: TabletopDifficulty
-  tabletopPlayMode: TabletopPlayMode
   showNotation: boolean
 }
 
@@ -400,7 +398,7 @@ function App() {
     () => savedAppState?.difficultyId ?? 'casual',
   )
   const [soloMatchKind, setSoloMatchKind] = useState<SoloMatchKind>(
-    () => savedAppState?.soloMatchKind ?? 'ranked',
+    () => savedAppState?.soloMatchKind ?? 'practice',
   )
   const [activeChessMatchKind, setActiveChessMatchKind] =
     useState<SoloMatchKind>(
@@ -410,13 +408,9 @@ function App() {
     useState<TabletopDifficulty>(
       () => savedAppState?.tabletopDifficulty ?? 'medium',
     )
-  const [tabletopPlayMode, setTabletopPlayMode] = useState<TabletopPlayMode>(
-    () => savedAppState?.tabletopPlayMode ?? 'ai',
-  )
   const [tabletopLaunchConfig, setTabletopLaunchConfig] = useState<{
     game: Exclude<HubGameId, 'chess'>
     difficulty: TabletopDifficulty
-    playMode: TabletopPlayMode
     matchKind: SoloMatchKind
     startNew: boolean
     nonce: number
@@ -436,7 +430,6 @@ function App() {
       soloMatchKind,
       activeChessMatchKind,
       tabletopDifficulty,
-      tabletopPlayMode,
       showNotation,
     })
   }, [
@@ -448,7 +441,6 @@ function App() {
     showNotation,
     soloMatchKind,
     tabletopDifficulty,
-    tabletopPlayMode,
   ])
 
   const difficulty = useMemo(
@@ -1117,7 +1109,6 @@ function App() {
       game: Exclude<HubGameId, 'chess'>,
       options: {
         difficulty: TabletopDifficulty
-        playMode: TabletopPlayMode
         matchKind: SoloMatchKind
         startNew: boolean
       },
@@ -1126,7 +1117,6 @@ function App() {
       setGameMode('ai')
       setSelectedGame(game)
       setTabletopDifficulty(options.difficulty)
-      setTabletopPlayMode(options.playMode)
       setTabletopLaunchConfig({
         game,
         ...options,
@@ -1471,8 +1461,6 @@ function App() {
           onChessDifficultyChange={setDifficultyId}
           tabletopDifficulty={tabletopDifficulty}
           onTabletopDifficultyChange={setTabletopDifficulty}
-          tabletopPlayMode={tabletopPlayMode}
-          onTabletopPlayModeChange={setTabletopPlayMode}
           soloMatchKind={soloMatchKind}
           onSoloMatchKindChange={setSoloMatchKind}
           isSignedIn={isSignedIn}

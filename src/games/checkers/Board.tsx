@@ -26,7 +26,6 @@ interface PersistedCheckers {
   state: CheckersState
   history: CheckersState[]
   difficulty: CheckersDifficulty
-  playMode: 'ai' | 'local'
 }
 
 function loadCheckersState(): PersistedCheckers | null {
@@ -50,7 +49,6 @@ interface CheckersBoardProps {
   online?: TabletopOnlineProps | null
   launchConfig?: {
     difficulty: CheckersDifficulty
-    playMode: 'ai' | 'local'
     startNew: boolean
     nonce: number
   } | null
@@ -88,14 +86,8 @@ export function CheckersBoard({
         ? launchConfig.difficulty
         : (initialSaved?.difficulty ?? launchConfig?.difficulty ?? 'medium'),
   )
-  const [playMode, setPlayMode] = useState<'ai' | 'local'>(
-    () =>
-      launchConfig?.startNew
-        ? launchConfig.playMode
-        : (initialSaved?.playMode ?? launchConfig?.playMode ?? 'ai'),
-  )
   const [isAiThinking, setIsAiThinking] = useState(false)
-  const isRanked = !online && matchKind === 'ranked' && playMode === 'ai'
+  const isRanked = !online && matchKind === 'ranked'
   const isMidGame = !online && history.length > 0 && !state.gameOver
 
   const onlineState = useMemo<CheckersState | null>(() => {
@@ -128,9 +120,8 @@ export function CheckersBoard({
       state,
       history: history.slice(-80),
       difficulty,
-      playMode,
     })
-  }, [difficulty, history, playMode, state])
+  }, [difficulty, history, state])
 
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)
@@ -173,7 +164,7 @@ export function CheckersBoard({
   }, [])
 
   useEffect(() => {
-    if (online || playMode !== 'ai' || state.gameOver || state.turn !== 'B') return
+    if (online || state.gameOver || state.turn !== 'B') return
     const worker = workerRef.current
     if (!worker) return
 
@@ -191,7 +182,7 @@ export function CheckersBoard({
     return () => {
       window.clearTimeout(timer)
     }
-  }, [difficulty, playMode, state.board, state.gameOver, state.turn])
+  }, [difficulty, state.board, state.gameOver, state.turn])
 
   useEffect(() => {
     if (!state.gameOver || !isRanked || reportedRef.current) return
@@ -248,7 +239,7 @@ export function CheckersBoard({
 
   const canHumanMove = online
     ? canOnlineMove
-    : !state.gameOver && !isAiThinking && (playMode === 'local' || state.turn === 'R')
+    : !state.gameOver && !isAiThinking && state.turn === 'R'
 
   const handleSquareClick = useCallback(
     (row: number, col: number) => {
@@ -297,13 +288,6 @@ export function CheckersBoard({
     setSelected(null)
     reportedRef.current = false
 
-    if (playMode === 'local') {
-      const previous = history[history.length - 1]
-      setHistory((prev) => prev.slice(0, -1))
-      setState(previous)
-      return
-    }
-
     let targetIdx = history.length - 1
     while (targetIdx > 0 && history[targetIdx].turn !== 'R') {
       targetIdx -= 1
@@ -311,7 +295,7 @@ export function CheckersBoard({
     const previous = history[targetIdx]
     setHistory((prev) => prev.slice(0, targetIdx))
     setState(previous)
-  }, [history, playMode])
+  }, [history])
 
   const handleNewGame = useCallback(() => {
     requestIdRef.current += 1
@@ -326,15 +310,11 @@ export function CheckersBoard({
     ? getOnlineTabletopStatus(online.game, online.myColor, 'Crimson', 'Ebony')
     : state.gameOver
     ? state.winner === 'R'
-      ? playMode === 'ai'
-        ? 'Victory! Crimson wins!'
-        : 'Crimson wins!'
-      : playMode === 'ai'
-        ? 'House wins!'
-        : 'Ebony wins!'
+      ? 'Victory! Crimson wins!'
+      : 'House wins!'
     : isAiThinking
       ? 'House is planning a move...'
-      : `${state.turn === 'R' ? (playMode === 'ai' ? 'Your turn (Crimson)' : 'Crimson to move') : 'Ebony to move'}${mustJump ? ' · Jump required!' : ''}`
+      : `${state.turn === 'R' ? 'Your turn (Crimson)' : 'Ebony to move'}${mustJump ? ' · Jump required!' : ''}`
 
   return (
     <div className="app-shell">
@@ -356,7 +336,7 @@ export function CheckersBoard({
             <p className="subtitle">
               {online
                 ? `${online.game.whiteName} vs. ${online.game.blackName ?? 'Waiting...'}`
-                : `Scales & Squares · ${playMode === 'ai' ? `vs. House (${difficulty})` : 'Pass & Play'}`}
+                : `Scales & Squares · vs. House (${difficulty})`}
             </p>
           </div>
         </div>
@@ -380,11 +360,7 @@ export function CheckersBoard({
             </>
           ) : (
             <span className={`pill ${isRanked ? 'pill-ok' : 'pill-offline'}`}>
-              {playMode === 'local'
-                ? '2P Local'
-                : isRanked
-                  ? 'Ranked'
-                  : 'Practice'}
+              {isRanked ? 'Ranked' : 'Practice'}
             </span>
           )}
           <Button variant="ghost" size="sm" onClick={onOpenTutorial}>
@@ -479,42 +455,22 @@ export function CheckersBoard({
             <div className="controls-bar">
               <div className="tabletop-selectors">
                 <select
-                  value={playMode}
-                  onChange={(e) => {
-                    setPlayMode(e.target.value as 'ai' | 'local')
-                    handleNewGame()
-                  }}
-                  disabled={isMidGame}
+                  value={difficulty}
+                  onChange={(e) =>
+                    setDifficulty(e.target.value as CheckersDifficulty)
+                  }
+                  disabled={isAiThinking || isMidGame}
                   title={
                     isMidGame
-                      ? 'Start a New Game to change mode'
+                      ? 'Start a New Game to change difficulty'
                       : undefined
                   }
-                  aria-label="Play mode"
+                  aria-label="Checkers difficulty"
                 >
-                  <option value="ai">vs. Computer</option>
-                  <option value="local">Pass &amp; Play (2P)</option>
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="hard">Hard</option>
                 </select>
-
-                {playMode === 'ai' && (
-                  <select
-                    value={difficulty}
-                    onChange={(e) =>
-                      setDifficulty(e.target.value as CheckersDifficulty)
-                    }
-                    disabled={isAiThinking || isMidGame}
-                    title={
-                      isMidGame
-                        ? 'Start a New Game to change difficulty'
-                        : undefined
-                    }
-                    aria-label="Checkers difficulty"
-                  >
-                    <option value="easy">Easy</option>
-                    <option value="medium">Medium</option>
-                    <option value="hard">Hard</option>
-                  </select>
-                )}
               </div>
 
               <div className="action-buttons">

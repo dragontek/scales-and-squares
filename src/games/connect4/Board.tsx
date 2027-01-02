@@ -24,7 +24,6 @@ interface PersistedConnect4 {
   state: Connect4State
   history: Connect4State[]
   difficulty: Connect4Difficulty
-  playMode: 'ai' | 'local'
 }
 
 function loadConnect4State(): PersistedConnect4 | null {
@@ -48,7 +47,6 @@ interface Connect4BoardProps {
   online?: TabletopOnlineProps | null
   launchConfig?: {
     difficulty: Connect4Difficulty
-    playMode: 'ai' | 'local'
     startNew: boolean
     nonce: number
   } | null
@@ -85,15 +83,9 @@ export function Connect4Board({
         ? launchConfig.difficulty
         : (initialSaved?.difficulty ?? launchConfig?.difficulty ?? 'medium'),
   )
-  const [playMode, setPlayMode] = useState<'ai' | 'local'>(
-    () =>
-      launchConfig?.startNew
-        ? launchConfig.playMode
-        : (initialSaved?.playMode ?? launchConfig?.playMode ?? 'ai'),
-  )
   const [hoverCol, setHoverCol] = useState<number | null>(null)
   const [isAiThinking, setIsAiThinking] = useState(false)
-  const isRanked = !online && matchKind === 'ranked' && playMode === 'ai'
+  const isRanked = !online && matchKind === 'ranked'
   const isMidGame = !online && history.length > 0 && !state.gameOver
 
   const onlineState = useMemo<Connect4State | null>(() => {
@@ -126,9 +118,8 @@ export function Connect4Board({
       state,
       history: history.slice(-42),
       difficulty,
-      playMode,
     })
-  }, [difficulty, history, playMode, state])
+  }, [difficulty, history, state])
 
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)
@@ -165,7 +156,7 @@ export function Connect4Board({
   }, [])
 
   useEffect(() => {
-    if (online || playMode !== 'ai' || state.gameOver || state.turn !== 'Y') return
+    if (online || state.gameOver || state.turn !== 'Y') return
     const worker = workerRef.current
     if (!worker) return
 
@@ -183,7 +174,7 @@ export function Connect4Board({
     return () => {
       window.clearTimeout(timer)
     }
-  }, [difficulty, playMode, state.board, state.gameOver, state.turn])
+  }, [difficulty, state.board, state.gameOver, state.turn])
 
   useEffect(() => {
     if (!state.gameOver || !isRanked || reportedRef.current) return
@@ -211,7 +202,7 @@ export function Connect4Board({
 
   const canHumanDrop = online
     ? canOnlineDrop
-    : !state.gameOver && !isAiThinking && (playMode === 'local' || state.turn === 'R')
+    : !state.gameOver && !isAiThinking && state.turn === 'R'
 
   const handleColumnSelect = useCallback(
     (col: number) => {
@@ -236,13 +227,6 @@ export function Connect4Board({
     setIsAiThinking(false)
     reportedRef.current = false
 
-    if (playMode === 'local') {
-      const previous = history[history.length - 1]
-      setHistory((prev) => prev.slice(0, -1))
-      setState(previous)
-      return
-    }
-
     let targetIdx = history.length - 1
     while (targetIdx > 0 && history[targetIdx].turn !== 'R') {
       targetIdx -= 1
@@ -250,7 +234,7 @@ export function Connect4Board({
     const previous = history[targetIdx]
     setHistory((prev) => prev.slice(0, targetIdx))
     setState(previous)
-  }, [history, playMode])
+  }, [history])
 
   const handleNewGame = useCallback(() => {
     requestIdRef.current += 1
@@ -266,18 +250,12 @@ export function Connect4Board({
     ? state.winner === 'draw'
       ? 'Draw — Board is full!'
       : state.winner === 'R'
-        ? playMode === 'ai'
-          ? 'Four in a row — You win!'
-          : 'Crimson wins!'
-        : playMode === 'ai'
-          ? 'Four in a row — House wins'
-          : 'Gold wins!'
+        ? 'Four in a row — You win!'
+        : 'Four in a row — House wins'
     : isAiThinking
       ? 'House is choosing a column...'
       : state.turn === 'R'
-        ? playMode === 'ai'
-          ? 'Your turn (Crimson)'
-          : 'Crimson to drop'
+        ? 'Your turn (Crimson)'
         : 'Gold to drop'
 
   return (
@@ -300,7 +278,7 @@ export function Connect4Board({
             <p className="subtitle">
               {online
                 ? `${online.game.whiteName} vs. ${online.game.blackName ?? 'Waiting...'}`
-                : `Scales & Squares · ${playMode === 'ai' ? `vs. House (${difficulty})` : 'Pass & Play'}`}
+                : `Scales & Squares · vs. House (${difficulty})`}
             </p>
           </div>
         </div>
@@ -324,11 +302,7 @@ export function Connect4Board({
             </>
           ) : (
             <span className={`pill ${isRanked ? 'pill-ok' : 'pill-offline'}`}>
-              {playMode === 'local'
-                ? '2P Local'
-                : isRanked
-                  ? 'Ranked'
-                  : 'Practice'}
+              {isRanked ? 'Ranked' : 'Practice'}
             </span>
           )}
           <Button variant="ghost" size="sm" onClick={onOpenTutorial}>
@@ -428,42 +402,22 @@ export function Connect4Board({
             <div className="controls-bar">
               <div className="tabletop-selectors">
                 <select
-                  value={playMode}
-                  onChange={(e) => {
-                    setPlayMode(e.target.value as 'ai' | 'local')
-                    handleNewGame()
-                  }}
-                  disabled={isMidGame}
+                  value={difficulty}
+                  onChange={(e) =>
+                    setDifficulty(e.target.value as Connect4Difficulty)
+                  }
+                  disabled={isAiThinking || isMidGame}
                   title={
                     isMidGame
-                      ? 'Start a New Game to change mode'
+                      ? 'Start a New Game to change difficulty'
                       : undefined
                   }
-                  aria-label="Play mode"
+                  aria-label="Connect Four difficulty"
                 >
-                  <option value="ai">vs. Computer</option>
-                  <option value="local">Pass &amp; Play (2P)</option>
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="hard">Hard</option>
                 </select>
-
-                {playMode === 'ai' && (
-                  <select
-                    value={difficulty}
-                    onChange={(e) =>
-                      setDifficulty(e.target.value as Connect4Difficulty)
-                    }
-                    disabled={isAiThinking || isMidGame}
-                    title={
-                      isMidGame
-                        ? 'Start a New Game to change difficulty'
-                        : undefined
-                    }
-                    aria-label="Connect Four difficulty"
-                  >
-                    <option value="easy">Easy</option>
-                    <option value="medium">Medium</option>
-                    <option value="hard">Hard</option>
-                  </select>
-                )}
               </div>
 
               <div className="action-buttons">

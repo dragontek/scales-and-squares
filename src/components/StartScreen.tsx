@@ -2,7 +2,6 @@ import { useEffect, useId, useState, type ComponentType } from 'react'
 import {
   ChevronDown,
   CircleDot,
-  Cpu,
   Crown,
   Disc,
   GraduationCap,
@@ -16,7 +15,6 @@ import {
   Swords,
   Trash2,
   Trophy,
-  Users,
   WifiOff,
   X,
 } from 'lucide-react'
@@ -32,7 +30,6 @@ import type { DifficultyPreset } from './SettingsDrawer'
 export type HubGameId = 'chess' | 'reversi' | 'connect4' | 'checkers'
 export type SoloMatchKind = 'ranked' | 'practice'
 export type TabletopDifficulty = 'easy' | 'medium' | 'hard'
-export type TabletopPlayMode = 'ai' | 'local'
 
 interface StartScreenProps {
   selectedGame: HubGameId
@@ -46,8 +43,6 @@ interface StartScreenProps {
   onChessDifficultyChange: (id: string) => void
   tabletopDifficulty: TabletopDifficulty
   onTabletopDifficultyChange: (diff: TabletopDifficulty) => void
-  tabletopPlayMode: TabletopPlayMode
-  onTabletopPlayModeChange: (mode: TabletopPlayMode) => void
   soloMatchKind: SoloMatchKind
   onSoloMatchKindChange: (kind: SoloMatchKind) => void
   isSignedIn: boolean
@@ -75,7 +70,6 @@ interface StartScreenProps {
     game: Exclude<HubGameId, 'chess'>,
     options: {
       difficulty: TabletopDifficulty
-      playMode: TabletopPlayMode
       matchKind: SoloMatchKind
       startNew: boolean
     },
@@ -115,13 +109,13 @@ const GAMES: GameMeta[] = [
     id: 'reversi',
     name: 'Reversi',
     Icon: CircleDot,
-    subtitle: 'Othello · Corner-weight AI · 2P',
+    subtitle: 'Othello · Corner-weight AI · Online PvP',
   },
   {
     id: 'connect4',
     name: 'Connect 4',
     Icon: Grid3X3,
-    subtitle: '7×6 Drop Rack · Minimax AI · 2P',
+    subtitle: '7×6 Drop Rack · Minimax AI · Online PvP',
   },
   {
     id: 'checkers',
@@ -143,8 +137,6 @@ export function StartScreen({
   onChessDifficultyChange,
   tabletopDifficulty,
   onTabletopDifficultyChange,
-  tabletopPlayMode,
-  onTabletopPlayModeChange,
   soloMatchKind,
   onSoloMatchKindChange,
   isSignedIn,
@@ -416,118 +408,89 @@ export function StartScreen({
 
         {hubTab === 'play' && (
           <div className="hub-card-body">
-            {/* Tabletop AI vs Local Pass-and-Play */}
-            {selectedGame !== 'chess' && (
-              <div className="hub-control-group">
-                <span className="hub-control-label">Opponent</span>
-                <div className="hub-segmented">
-                  <button
-                    type="button"
-                    className={`hub-seg-btn ${tabletopPlayMode === 'ai' ? 'hub-seg-active' : ''}`}
-                    onClick={() => onTabletopPlayModeChange('ai')}
-                  >
-                    <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
-                    vs. House AI
-                  </button>
-                  <button
-                    type="button"
-                    className={`hub-seg-btn ${tabletopPlayMode === 'local' ? 'hub-seg-active' : ''}`}
-                    onClick={() => onTabletopPlayModeChange('local')}
-                  >
-                    <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                    Pass &amp; Play (2P)
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Match Kind (Ranked vs Practice) when playing vs AI */}
-            {(selectedGame === 'chess' || tabletopPlayMode === 'ai') && (
-              <div className="hub-control-group">
-                <span className="hub-control-label">Match Rules</span>
-                {isOnlineActive ? (
-                  <>
-                    <div className="hub-segmented">
-                      <button
-                        type="button"
-                        className={`hub-seg-btn ${soloMatchKind === 'ranked' ? 'hub-seg-active' : ''}`}
-                        onClick={() => onSoloMatchKindChange('ranked')}
-                      >
-                        <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
-                        Ranked
-                      </button>
-                      <button
-                        type="button"
-                        className={`hub-seg-btn ${soloMatchKind === 'practice' ? 'hub-seg-active' : ''}`}
-                        onClick={() => onSoloMatchKindChange('practice')}
-                      >
-                        <GraduationCap
-                          className="h-3.5 w-3.5"
-                          aria-hidden="true"
-                        />
-                        Practice
-                      </button>
-                    </div>
-                    <p className="hub-control-hint">
-                      {soloMatchKind === 'ranked'
-                        ? 'Tracks W/L on leaderboards · Undo & AI Coach disabled · Difficulty locked.'
-                        : 'Unranked · Undo, AI Coach & UK voice enabled.'}
-                    </p>
-                  </>
-                ) : (
-                  <div className="hub-offline-note">
-                    <span>
-                      <strong>Offline Practice</strong> — Undo &amp; Coach
-                      enabled.
-                    </span>
-                    {canGoOnline && (
-                      <Button
-                        variant="link"
-                        size="xs"
-                        className="h-auto p-0"
-                        onClick={openAuthModal}
-                      >
-                        Sign in for Ranked
-                      </Button>
-                    )}
+            {/* Match Kind (Practice vs Ranked) */}
+            <div className="hub-control-group">
+              <span className="hub-control-label">Match Rules</span>
+              {isOnlineActive ? (
+                <>
+                  <div className="hub-segmented">
+                    <button
+                      type="button"
+                      className={`hub-seg-btn ${soloMatchKind === 'practice' ? 'hub-seg-active' : ''}`}
+                      onClick={() => onSoloMatchKindChange('practice')}
+                    >
+                      <GraduationCap
+                        className="h-3.5 w-3.5"
+                        aria-hidden="true"
+                      />
+                      Practice
+                    </button>
+                    <button
+                      type="button"
+                      className={`hub-seg-btn ${soloMatchKind === 'ranked' ? 'hub-seg-active' : ''}`}
+                      onClick={() => onSoloMatchKindChange('ranked')}
+                    >
+                      <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+                      Ranked
+                    </button>
                   </div>
-                )}
-              </div>
-            )}
+                  <p className="hub-control-hint">
+                    {soloMatchKind === 'ranked'
+                      ? 'Tracks W/L on leaderboards · Undo & AI Coach disabled · Difficulty locked.'
+                      : 'Unranked · Undo, AI Coach & UK voice enabled.'}
+                  </p>
+                </>
+              ) : (
+                <div className="hub-offline-note">
+                  <span>
+                    <strong>Offline Practice</strong> — Undo &amp; Coach
+                    enabled.
+                  </span>
+                  {canGoOnline && (
+                    <Button
+                      variant="link"
+                      size="xs"
+                      className="h-auto p-0"
+                      onClick={openAuthModal}
+                    >
+                      Sign in for Ranked
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
 
             {/* Difficulty Picker */}
-            {(selectedGame === 'chess' || tabletopPlayMode === 'ai') && (
-              <div className="hub-control-group">
-                <span className="hub-control-label">Difficulty</span>
-                {selectedGame === 'chess' ? (
-                  <div className="hub-diff-grid">
-                    {difficulties.map((d) => (
-                      <button
-                        key={d.id}
-                        type="button"
-                        className={`hub-diff-pill ${chessDifficultyId === d.id ? 'hub-diff-active' : ''}`}
-                        onClick={() => onChessDifficultyChange(d.id)}
-                      >
-                        {d.label}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="hub-segmented">
-                    {(['easy', 'medium', 'hard'] as const).map((diff) => (
-                      <button
-                        key={diff}
-                        type="button"
-                        className={`hub-seg-btn ${tabletopDifficulty === diff ? 'hub-seg-active' : ''}`}
-                        onClick={() => onTabletopDifficultyChange(diff)}
-                      >
-                        {diff[0].toUpperCase() + diff.slice(1)}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
+            <div className="hub-control-group">
+              <span className="hub-control-label">Difficulty</span>
+              {selectedGame === 'chess' ? (
+                <div className="hub-diff-grid">
+                  {difficulties.map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      className={`hub-diff-pill ${chessDifficultyId === d.id ? 'hub-diff-active' : ''}`}
+                      onClick={() => onChessDifficultyChange(d.id)}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="hub-segmented">
+                  {(['easy', 'medium', 'hard'] as const).map((diff) => (
+                    <button
+                      key={diff}
+                      type="button"
+                      className={`hub-seg-btn ${tabletopDifficulty === diff ? 'hub-seg-active' : ''}`}
+                      onClick={() => onTabletopDifficultyChange(diff)}
+                    >
+                      {diff[0].toUpperCase() + diff.slice(1)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
 
             {/* Launch Buttons */}
             <div className="hub-launch-actions">
@@ -555,7 +518,6 @@ export function StartScreen({
                       onClick={() =>
                         onLaunchTabletopGame(selectedGame, {
                           difficulty: tabletopDifficulty,
-                          playMode: tabletopPlayMode,
                           matchKind: isOnlineActive
                             ? soloMatchKind
                             : 'practice',
@@ -573,7 +535,6 @@ export function StartScreen({
                     onClick={() =>
                       onLaunchTabletopGame(selectedGame, {
                         difficulty: tabletopDifficulty,
-                        playMode: tabletopPlayMode,
                         matchKind: isOnlineActive ? soloMatchKind : 'practice',
                         startNew: true,
                       })
