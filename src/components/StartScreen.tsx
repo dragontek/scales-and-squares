@@ -50,6 +50,8 @@ interface StartScreenProps {
   displayName: string
   onDisplayNameChange: (name: string) => void
   initialRoomCode: string
+  pendingRoomCode: string
+  onDismissPendingRoom: () => void
   isAuthenticating: boolean
   isMultiplayerBusy: boolean
   isSearchingMatch: boolean
@@ -144,6 +146,8 @@ export function StartScreen({
   displayName,
   onDisplayNameChange,
   initialRoomCode,
+  pendingRoomCode,
+  onDismissPendingRoom,
   isAuthenticating,
   isMultiplayerBusy,
   isSearchingMatch,
@@ -174,9 +178,11 @@ export function StartScreen({
   onDismissInstall,
 }: StartScreenProps) {
   const [hubTab, setHubTab] = useState<'play' | 'pvp' | 'leaderboard'>(() =>
-    initialRoomCode ? 'pvp' : 'play',
+    initialRoomCode || pendingRoomCode ? 'pvp' : 'play',
   )
-  const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [authModalOpen, setAuthModalOpen] = useState(() =>
+    Boolean(pendingRoomCode && networkOnline && isBackendConfigured && !isSignedIn),
+  )
   const [authTab, setAuthTab] = useState<'signin' | 'signup'>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -552,16 +558,46 @@ export function StartScreen({
           <div className="hub-card-body">
             {!isOnlineActive ? (
               <div className="hub-gate-box">
-                <p>
-                  {canGoOnline
-                    ? 'Sign in with your account to create rooms, invite friends with a QR code, or queue for Rated Quick Match.'
-                    : 'You are currently offline. Reconnect to the internet and sign in to play online.'}
-                </p>
-                {canGoOnline && (
-                  <Button onClick={openAuthModal}>
-                    <LogIn className="h-4 w-4" />
-                    Sign In / Create Account
-                  </Button>
+                {pendingRoomCode ? (
+                  <>
+                    <Badge variant="default">
+                      Room Invite · {pendingRoomCode}
+                    </Badge>
+                    <p>
+                      {canGoOnline
+                        ? `You've been invited to Room ${pendingRoomCode}. Sign in or create a free account and we'll take you straight to the table.`
+                        : `You've been invited to Room ${pendingRoomCode}, but you're currently offline. Reconnect and sign in to join.`}
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {canGoOnline && (
+                        <Button onClick={openAuthModal}>
+                          <LogIn className="h-4 w-4" />
+                          Sign In / Create Account to Join
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={onDismissPendingRoom}
+                      >
+                        Dismiss Invite
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      {canGoOnline
+                        ? 'Sign in with your account to create rooms, invite friends with a QR code, or queue for Rated Quick Match.'
+                        : 'You are currently offline. Reconnect to the internet and sign in to play online.'}
+                    </p>
+                    {canGoOnline && (
+                      <Button onClick={openAuthModal}>
+                        <LogIn className="h-4 w-4" />
+                        Sign In / Create Account
+                      </Button>
+                    )}
+                  </>
                 )}
               </div>
             ) : (
@@ -736,10 +772,16 @@ export function StartScreen({
               id={authTitleId}
               className="font-serif text-lg font-semibold text-foreground"
             >
-              {authTab === 'signin' ? 'Sign In' : 'Create Account'}
+              {pendingRoomCode
+                ? `Join Room ${pendingRoomCode}`
+                : authTab === 'signin'
+                  ? 'Sign In'
+                  : 'Create Account'}
             </h1>
             <p className="text-xs text-muted-foreground">
-              Unlock Online PvP, Rated Quick Match &amp; Leaderboards
+              {pendingRoomCode
+                ? "Sign in or create a free account — you'll enter the game automatically."
+                : 'Unlock Online PvP, Rated Quick Match & Leaderboards'}
             </p>
           </div>
           <Button

@@ -126,10 +126,42 @@ interface GameSnapshot {
   isDraw: boolean
 }
 
+const PENDING_ROOM_STORAGE_KEY = 'ss-pending-room-v1'
+
 function getInitialRoomCode(): string {
   if (typeof window === 'undefined') return ''
-  const params = new URLSearchParams(window.location.search)
-  return (params.get('room') ?? '').trim().toUpperCase().slice(0, 8)
+  try {
+    const params = new URLSearchParams(window.location.search)
+    const fromUrl = (params.get('room') ?? '').trim().toUpperCase().slice(0, 8)
+    if (fromUrl) {
+      sessionStorage.setItem(PENDING_ROOM_STORAGE_KEY, fromUrl)
+      return fromUrl
+    }
+    return (sessionStorage.getItem(PENDING_ROOM_STORAGE_KEY) ?? '')
+      .trim()
+      .toUpperCase()
+      .slice(0, 8)
+  } catch {
+    return ''
+  }
+}
+
+function clearPendingRoomStorage(): void {
+  if (typeof window === 'undefined') return
+  try {
+    sessionStorage.removeItem(PENDING_ROOM_STORAGE_KEY)
+    const url = new URL(window.location.href)
+    if (url.searchParams.has('room')) {
+      url.searchParams.delete('room')
+      window.history.replaceState(
+        window.history.state,
+        '',
+        url.pathname + url.search + url.hash,
+      )
+    }
+  } catch {
+    // Ignore storage/history errors
+  }
 }
 
 function findKingSquare(game: Chess, color: Color): Square | null {
@@ -370,16 +402,20 @@ function App() {
   const historyDepthRef = useRef(0)
   const fromPopStateRef = useRef(false)
 
-  const [initialRoomCode] = useState(getInitialRoomCode)
+  const [pendingRoomCode, setPendingRoomCode] = useState(getInitialRoomCode)
+  const autoJoiningRoomRef = useRef<string | null>(null)
   const shouldRestoreOnlineRoom = Boolean(
-    savedOnlineRef &&
+    !pendingRoomCode &&
+      savedOnlineRef &&
       savedAppState?.screen &&
       savedAppState.screen !== 'start' &&
       savedAppState.gameMode === 'pvp',
   )
-  const initialScreen: 'start' | HubGameId = savedAppState?.screen ?? 'start'
+  const initialScreen: 'start' | HubGameId = pendingRoomCode
+    ? 'start'
+    : (savedAppState?.screen ?? 'start')
   const [showSplash, setShowSplash] = useState(
-    () => initialScreen === 'start' && !initialRoomCode,
+    () => initialScreen === 'start' && !pendingRoomCode,
   )
   const [selectedGame, setSelectedGame] = useState<HubGameId>(
     () => savedAppState?.selectedGame ?? 'chess',
@@ -1420,6 +1456,36 @@ function App() {
     [clearSelection, ensureSignedIn, joinRoom],
   )
 
+  const handleDismissPendingRoom = useCallback(() => {
+    autoJoiningRoomRef.current = null
+    setPendingRoomCode('')
+    clearPendingRoomStorage()
+  }, [])
+
+  // Deep-link auto-join: as soon as the user is signed in, take them directly into the invited room
+  useEffect(() => {
+    if (
+      !pendingRoomCode ||
+      !effectiveOnline ||
+      !userId ||
+      isAuthenticating ||
+      autoJoiningRoomRef.current === pendingRoomCode
+    ) {
+      return
+    }
+    const targetCode = pendingRoomCode
+    autoJoiningRoomRef.current = targetCode
+    clearPendingRoomStorage()
+    setPendingRoomCode('')
+    void handleJoinRoom(targetCode)
+  }, [
+    effectiveOnline,
+    handleJoinRoom,
+    isAuthenticating,
+    pendingRoomCode,
+    userId,
+  ])
+
   const handleReopenRoom = useCallback(
     async (entry: RecentRoomEntry) => {
       const auth = await ensureSignedIn()
@@ -1722,7 +1788,9 @@ function App() {
           userEmail={userEmail}
           displayName={displayName}
           onDisplayNameChange={setDisplayName}
-          initialRoomCode={initialRoomCode}
+          initialRoomCode={pendingRoomCode}
+          pendingRoomCode={pendingRoomCode}
+          onDismissPendingRoom={handleDismissPendingRoom}
           isAuthenticating={isAuthenticating}
           isMultiplayerBusy={isMultiplayerBusy}
           isSearchingMatch={isSearchingMatch}
