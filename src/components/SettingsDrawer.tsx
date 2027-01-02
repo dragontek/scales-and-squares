@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import {
+  BookOpen,
   Brain,
   Download,
   SlidersHorizontal,
@@ -78,6 +79,7 @@ interface SettingsDrawerProps {
   canPromptInstall: boolean
   isInstalled: boolean
   onPromptInstall: () => void
+  onOpenRules?: () => void
 }
 
 export function SettingsDrawer({
@@ -126,6 +128,7 @@ export function SettingsDrawer({
   canPromptInstall,
   isInstalled,
   onPromptInstall,
+  onOpenRules,
 }: SettingsDrawerProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const scrollerRef = useRef<HTMLDivElement | null>(null)
@@ -597,6 +600,20 @@ export function SettingsDrawer({
                 />
               </div>
             </section>
+
+            {onOpenRules && (
+              <>
+                <Separator />
+                <Button
+                  variant="secondary"
+                  className="w-full"
+                  onClick={onOpenRules}
+                >
+                  <BookOpen className="h-4 w-4 text-primary" />
+                  How to Play / Game Rules
+                </Button>
+              </>
+            )}
           </div>
         </aside>
       </div>

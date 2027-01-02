@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, HelpCircle, Settings, Share2 } from 'lucide-react'
+import { ArrowLeft, Settings, Share2 } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   applyReversiMove,
@@ -50,7 +51,6 @@ interface ReversiBoardProps {
   } | null
   onBackToHub: () => void
   onOpenSettings: () => void
-  onOpenTutorial: () => void
   onGameComplete?: (
     difficulty: ReversiDifficulty,
     outcome: 'win' | 'loss' | 'draw',
@@ -63,7 +63,6 @@ export function ReversiBoard({
   launchConfig = null,
   onBackToHub,
   onOpenSettings,
-  onOpenTutorial,
   onGameComplete,
 }: ReversiBoardProps) {
   const initialSaved = useMemo(() => loadReversiState(), [])
@@ -286,22 +285,15 @@ export function ReversiBoard({
       <header className="app-header">
         <div className="brand">
           <Button variant="ghost" size="sm" onClick={onBackToHub}>
-            <ArrowLeft className="h-3.5 w-3.5" />
+            <ArrowLeft className="h-4 w-4" />
             Hub
           </Button>
-          <img
-            src={`${import.meta.env.BASE_URL}favicon.svg`}
-            alt=""
-            width={32}
-            height={32}
-            className="brand-icon"
-          />
           <div>
             <h1>Reversi</h1>
             <p className="subtitle">
               {online
                 ? `${online.game.whiteName} vs. ${online.game.blackName ?? 'Waiting...'}`
-                : `Scales & Squares · vs. House (${difficulty})`}
+                : `vs. House · ${difficulty}`}
             </p>
           </div>
         </div>
@@ -309,32 +301,31 @@ export function ReversiBoard({
         <div className="header-badges">
           {online ? (
             <>
-              <span className="pill pill-ok">
-                {online.myRole === 'spectator'
-                  ? 'Spectating'
-                  : online.game.isRated
-                    ? 'Rated PvP'
-                    : 'Room PvP'}
-              </span>
+              {online.myRole === 'spectator' && (
+                <Badge variant="secondary">Spectating</Badge>
+              )}
               {online.game.roomCode && (
-                <Button size="sm" onClick={online.onShareRoom}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={online.onShareRoom}
+                >
                   <Share2 className="h-3.5 w-3.5" />
-                  Share Room
+                  Share
                 </Button>
               )}
             </>
           ) : (
-            <span className={`pill ${isRanked ? 'pill-ok' : 'pill-offline'}`}>
-              {isRanked ? 'Ranked' : 'Practice'}
-            </span>
+            isRanked && <Badge variant="default">Ranked</Badge>
           )}
-          <Button variant="ghost" size="sm" onClick={onOpenTutorial}>
-            <HelpCircle className="h-3.5 w-3.5" />
-            Rules
-          </Button>
-          <Button variant="secondary" size="sm" onClick={onOpenSettings}>
-            <Settings className="h-3.5 w-3.5" />
-            Settings
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={onOpenSettings}
+            aria-label="Open Settings"
+            title="Settings"
+          >
+            <Settings className="h-4 w-4" />
           </Button>
         </div>
       </header>

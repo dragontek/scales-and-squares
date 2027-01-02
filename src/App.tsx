@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
-  HelpCircle,
   QrCode,
   Settings,
   Share2,
-  SlidersHorizontal,
   Volume2,
 } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Chess, type Color, type Move, type Square } from 'chess.js'
 import {
@@ -1424,6 +1423,10 @@ function App() {
         canPromptInstall={canPromptInstall}
         isInstalled={isInstalled}
         onPromptInstall={() => void promptInstall()}
+        onOpenRules={() => {
+          setSettingsOpen(false)
+          handleOpenTutorial(screen === 'start' ? selectedGame : screen)
+        }}
       />
 
       <ShareRoomModal
@@ -1550,7 +1553,6 @@ function App() {
           }
           onBackToHub={() => setScreen('start')}
           onOpenSettings={() => setSettingsOpen(true)}
-          onOpenTutorial={() => handleOpenTutorial('reversi')}
           onGameComplete={(diff, outcome) =>
             handleTabletopAiComplete('reversi', diff, outcome)
           }
@@ -1599,7 +1601,6 @@ function App() {
           }
           onBackToHub={() => setScreen('start')}
           onOpenSettings={() => setSettingsOpen(true)}
-          onOpenTutorial={() => handleOpenTutorial('connect4')}
           onGameComplete={(diff, outcome) =>
             handleTabletopAiComplete('connect4', diff, outcome)
           }
@@ -1648,7 +1649,6 @@ function App() {
           }
           onBackToHub={() => setScreen('start')}
           onOpenSettings={() => setSettingsOpen(true)}
-          onOpenTutorial={() => handleOpenTutorial('checkers')}
           onGameComplete={(diff, outcome) =>
             handleTabletopAiComplete('checkers', diff, outcome)
           }
@@ -1663,22 +1663,15 @@ function App() {
                 onClick={() => setScreen('start')}
                 aria-label="Back to Scales & Squares hub"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
+                <ArrowLeft className="h-4 w-4" />
                 Hub
               </Button>
-              <img
-                src={`${import.meta.env.BASE_URL}favicon.svg`}
-                alt=""
-                width={32}
-                height={32}
-                className="brand-icon"
-              />
               <div>
-                <h1>Scales &amp; Squares</h1>
+                <h1>Chess</h1>
                 <p className="subtitle">
                   {gameMode === 'pvp' && onlineGame
-                    ? `Chess · ${onlineGame.whiteName} vs. ${onlineGame.blackName ?? 'Waiting...'}`
-                    : `Chess vs. Stockfish · ${difficulty.label}`}
+                    ? `${onlineGame.whiteName} vs. ${onlineGame.blackName ?? 'Waiting...'}`
+                    : `vs. Stockfish · ${difficulty.label}`}
                 </p>
               </div>
             </div>
@@ -1686,55 +1679,40 @@ function App() {
             <div className="header-badges" aria-label="Game controls and status">
               {gameMode === 'pvp' ? (
                 <>
-                  <span className="pill pill-ok">
-                    {myRole === 'spectator'
-                      ? 'Spectating'
-                      : onlineGame?.isRated
-                        ? 'Rated PvP'
-                        : 'Room PvP'}
-                  </span>
+                  {myRole === 'spectator' && (
+                    <Badge variant="secondary">Spectating</Badge>
+                  )}
                   {onlineGame?.roomCode && (
-                    <Button size="sm" onClick={() => setShareOpen(true)}>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setShareOpen(true)}
+                    >
                       <Share2 className="h-3.5 w-3.5" />
-                      Share Room
+                      Share
                     </Button>
                   )}
                 </>
               ) : (
                 <>
-                  <span
-                    className={`pill ${isChessRanked ? 'pill-ok' : 'pill-offline'}`}
-                  >
-                    {isChessRanked
-                      ? 'Ranked'
-                      : effectiveOnline
-                        ? 'Practice'
-                        : 'Offline'}
-                  </span>
+                  {isChessRanked && <Badge variant="default">Ranked</Badge>}
                   {(engineError || !isEngineReady) && (
-                    <span className="pill pill-warn">
+                    <Badge variant="warning">
                       {engineError ? 'Engine error' : 'Loading...'}
-                    </span>
+                    </Badge>
                   )}
                 </>
               )}
               <Button
                 variant="ghost"
-                size="sm"
-                onClick={() => handleOpenTutorial('chess')}
-              >
-                <HelpCircle className="h-3.5 w-3.5" />
-                Rules
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
+                size="icon-sm"
                 onClick={() => setSettingsOpen(true)}
                 aria-controls="settings-drawer"
                 aria-expanded={settingsOpen}
+                aria-label="Open Settings"
+                title="Settings"
               >
-                <Settings className="h-3.5 w-3.5" />
-                Settings
+                <Settings className="h-4 w-4" />
               </Button>
             </div>
           </header>
@@ -1894,15 +1872,6 @@ function App() {
                         New Game
                       </button>
                     </div>
-
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setSettingsOpen(true)}
-                    >
-                      <SlidersHorizontal className="h-3.5 w-3.5" />
-                      {difficulty.label} · Options
-                    </Button>
                   </>
                 )}
               </div>
@@ -1926,17 +1895,6 @@ function App() {
                         {ttsStatus === 'ready' ? ' · Kokoro Voice On' : ''}
                       </p>
                     </div>
-
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setSettingsOpen(true)}
-                    >
-                      <Settings className="h-3.5 w-3.5" />
-                      {coachStatus === 'ready' || ttsStatus === 'ready'
-                        ? 'Voice / LLM'
-                        : 'AI / Voice'}
-                    </Button>
                   </div>
 
                   <div className="coach-feed" aria-live="polite">
