@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Disc, Settings, Share2 } from 'lucide-react'
+import {
+  ArrowLeft,
+  Disc,
+  Flag,
+  RotateCcw,
+  Settings,
+  Share2,
+  Undo2,
+} from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -12,7 +20,7 @@ import {
   type CheckersState,
 } from './engine'
 import type { CheckersDifficulty } from './ai'
-import { readStorage, writeStorage } from '../../lib/storage'
+import { readStorage, removeStorage, writeStorage } from '../../lib/storage'
 import { playSoundEffect } from '../../lib/soundEffects'
 import {
   getOnlineTabletopStatus,
@@ -27,6 +35,7 @@ interface PersistedCheckers {
   state: CheckersState
   history: CheckersState[]
   difficulty: CheckersDifficulty
+  matchKind?: 'ranked' | 'practice'
 }
 
 function loadCheckersState(): PersistedCheckers | null {
@@ -85,8 +94,13 @@ export function CheckersBoard({
         ? launchConfig.difficulty
         : (initialSaved?.difficulty ?? launchConfig?.difficulty ?? 'medium'),
   )
+  const [activeMatchKind] = useState<'ranked' | 'practice'>(() =>
+    launchConfig?.startNew
+      ? matchKind
+      : (initialSaved?.matchKind ?? matchKind),
+  )
   const [isAiThinking, setIsAiThinking] = useState(false)
-  const isRanked = !online && matchKind === 'ranked'
+  const isRanked = !online && activeMatchKind === 'ranked'
 
   const onlineState = useMemo<CheckersState | null>(() => {
     if (!online?.game.stateJson) return null
@@ -118,8 +132,9 @@ export function CheckersBoard({
       state,
       history: history.slice(-80),
       difficulty,
+      matchKind: activeMatchKind,
     })
-  }, [difficulty, history, state])
+  }, [activeMatchKind, difficulty, history, state])
 
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)
@@ -304,6 +319,17 @@ export function CheckersBoard({
     setState(createInitialCheckersState())
   }, [])
 
+  const handleEndGame = useCallback(() => {
+    requestIdRef.current += 1
+    setIsAiThinking(false)
+    setSelected(null)
+    reportedRef.current = false
+    setHistory([])
+    setState(createInitialCheckersState())
+    removeStorage(CHECKERS_STORAGE_KEY)
+    onBackToHub()
+  }, [onBackToHub])
+
   const statusText = online
     ? getOnlineTabletopStatus(online.game, online.myColor, 'Crimson', 'Ebony')
     : state.gameOver
@@ -456,22 +482,23 @@ export function CheckersBoard({
             <div className="controls-bar">
               <div className="action-buttons">
                 {!isRanked && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
+                  <Button
+                    variant="secondary"
                     onClick={handleUndo}
                     disabled={history.length === 0}
                   >
+                    <Undo2 className="h-4 w-4" />
                     Undo
-                  </button>
+                  </Button>
                 )}
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleNewGame}
-                >
+                <Button onClick={handleNewGame}>
+                  <RotateCcw className="h-4 w-4" />
                   New Game
-                </button>
+                </Button>
+                <Button variant="destructive" onClick={handleEndGame}>
+                  <Flag className="h-4 w-4" />
+                  End Game
+                </Button>
               </div>
             </div>
           )}

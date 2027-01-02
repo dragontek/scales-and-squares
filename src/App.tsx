@@ -2,9 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   Crown,
+  Flag,
   QrCode,
+  RotateCcw,
   Settings,
   Share2,
+  Undo2,
   Volume2,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -1169,6 +1172,11 @@ function App() {
     setScreen('chess')
   }, [effectiveOnline, handleNewGame, leaveOnlineGame, soloMatchKind])
 
+  const handleEndChessGame = useCallback(() => {
+    handleNewGame()
+    handleBackToHub()
+  }, [handleBackToHub, handleNewGame])
+
   const handleLaunchTabletopGame = useCallback(
     (
       game: Exclude<HubGameId, 'chess'>,
@@ -1178,6 +1186,18 @@ function App() {
         startNew: boolean
       },
     ) => {
+      // If resuming an active online PvP match for this game, jump right back into it
+      if (
+        !options.startNew &&
+        onlineGame &&
+        onlineGame.gameType === game &&
+        (onlineGame.status === 'active' || onlineGame.status === 'waiting')
+      ) {
+        setSelectedGame(game)
+        setGameMode('pvp')
+        setScreen(game)
+        return
+      }
       leaveOnlineGame()
       setGameMode('ai')
       setSelectedGame(game)
@@ -1189,7 +1209,7 @@ function App() {
       })
       setScreen(game)
     },
-    [],
+    [leaveOnlineGame, onlineGame],
   )
 
   const handleTabletopAiComplete = useCallback(
@@ -1394,18 +1414,26 @@ function App() {
     ],
   )
 
+  const activeOnlineGameType =
+    onlineGame &&
+    (onlineGame.status === 'active' || onlineGame.status === 'waiting')
+      ? (onlineGame.gameType ?? 'chess')
+      : null
+
   const hasActiveGame =
     (gameMode === 'ai' && snapshot.history.length > 0 && !status.isGameOver) ||
-    (gameMode === 'pvp' &&
-      Boolean(
-        onlineGame &&
-          (onlineGame.status === 'active' || onlineGame.status === 'waiting'),
-      ))
+    activeOnlineGameType === 'chess'
 
   const hasSavedTabletopGame = {
-    reversi: hasSavedBoardHistory('ss-reversi-state-v1'),
-    connect4: hasSavedBoardHistory('ss-connect4-state-v1'),
-    checkers: hasSavedBoardHistory('ss-checkers-state-v1'),
+    reversi:
+      hasSavedBoardHistory('ss-reversi-state-v1') ||
+      activeOnlineGameType === 'reversi',
+    connect4:
+      hasSavedBoardHistory('ss-connect4-state-v1') ||
+      activeOnlineGameType === 'connect4',
+    checkers:
+      hasSavedBoardHistory('ss-checkers-state-v1') ||
+      activeOnlineGameType === 'checkers',
   }
 
   return (
@@ -1919,22 +1947,26 @@ function App() {
                   <>
                     <div className="action-buttons">
                       {!isChessRanked && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
+                        <Button
+                          variant="secondary"
                           onClick={handleUndo}
                           disabled={snapshot.history.length === 0}
                         >
+                          <Undo2 className="h-4 w-4" />
                           Undo
-                        </button>
+                        </Button>
                       )}
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={handleNewGame}
-                      >
+                      <Button onClick={handleNewGame}>
+                        <RotateCcw className="h-4 w-4" />
                         New Game
-                      </button>
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        onClick={handleEndChessGame}
+                      >
+                        <Flag className="h-4 w-4" />
+                        End Game
+                      </Button>
                     </div>
                   </>
                 )}

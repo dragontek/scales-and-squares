@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Grid3X3, Settings, Share2 } from 'lucide-react'
+import {
+  ArrowLeft,
+  Flag,
+  Grid3X3,
+  RotateCcw,
+  Settings,
+  Share2,
+  Undo2,
+} from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -10,7 +18,7 @@ import {
   type Connect4State,
 } from './engine'
 import type { Connect4Difficulty } from './ai'
-import { readStorage, writeStorage } from '../../lib/storage'
+import { readStorage, removeStorage, writeStorage } from '../../lib/storage'
 import { playSoundEffect } from '../../lib/soundEffects'
 import {
   getOnlineTabletopStatus,
@@ -25,6 +33,7 @@ interface PersistedConnect4 {
   state: Connect4State
   history: Connect4State[]
   difficulty: Connect4Difficulty
+  matchKind?: 'ranked' | 'practice'
 }
 
 function loadConnect4State(): PersistedConnect4 | null {
@@ -82,9 +91,14 @@ export function Connect4Board({
         ? launchConfig.difficulty
         : (initialSaved?.difficulty ?? launchConfig?.difficulty ?? 'medium'),
   )
+  const [activeMatchKind] = useState<'ranked' | 'practice'>(() =>
+    launchConfig?.startNew
+      ? matchKind
+      : (initialSaved?.matchKind ?? matchKind),
+  )
   const [hoverCol, setHoverCol] = useState<number | null>(null)
   const [isAiThinking, setIsAiThinking] = useState(false)
-  const isRanked = !online && matchKind === 'ranked'
+  const isRanked = !online && activeMatchKind === 'ranked'
 
   const onlineState = useMemo<Connect4State | null>(() => {
     if (!online?.game.stateJson) return null
@@ -116,8 +130,9 @@ export function Connect4Board({
       state,
       history: history.slice(-42),
       difficulty,
+      matchKind: activeMatchKind,
     })
-  }, [difficulty, history, state])
+  }, [activeMatchKind, difficulty, history, state])
 
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)
@@ -241,6 +256,16 @@ export function Connect4Board({
     setHistory([])
     setState(createInitialConnect4State())
   }, [])
+
+  const handleEndGame = useCallback(() => {
+    requestIdRef.current += 1
+    setIsAiThinking(false)
+    reportedRef.current = false
+    setHistory([])
+    setState(createInitialConnect4State())
+    removeStorage(CONNECT4_STORAGE_KEY)
+    onBackToHub()
+  }, [onBackToHub])
 
   const statusText = online
     ? getOnlineTabletopStatus(online.game, online.myColor, 'Crimson', 'Gold')
@@ -403,22 +428,23 @@ export function Connect4Board({
             <div className="controls-bar">
               <div className="action-buttons">
                 {!isRanked && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
+                  <Button
+                    variant="secondary"
                     onClick={handleUndo}
                     disabled={history.length === 0}
                   >
+                    <Undo2 className="h-4 w-4" />
                     Undo
-                  </button>
+                  </Button>
                 )}
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleNewGame}
-                >
+                <Button onClick={handleNewGame}>
+                  <RotateCcw className="h-4 w-4" />
                   New Game
-                </button>
+                </Button>
+                <Button variant="destructive" onClick={handleEndGame}>
+                  <Flag className="h-4 w-4" />
+                  End Game
+                </Button>
               </div>
             </div>
           )}
